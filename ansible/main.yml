@@ -1,0 +1,26 @@
+---
+- name: Provisioning Playbook
+  hosts: localhost
+  connection: local
+  become: yes  # Privilege escalation by default; use become: no or become_user inside tasks that need it
+
+  tasks:
+    - name: Run network and package source configuration
+      ansible.builtin.import_tasks: tasks/network.yml
+
+    - name: Run base system and security configuration
+      ansible.builtin.import_tasks: tasks/system.yml
+
+    - name: Run package installation
+      ansible.builtin.import_tasks: tasks/packages.yml
+
+    - name: Run desktop and input method configuration (as the current user)
+      ansible.builtin.import_tasks: tasks/desktop.yml
+      become: no
+
+    - name: Run developer toolchain configuration
+      ansible.builtin.import_tasks: tasks/dev_tools.yml
+
+    - name: Run user-level config sync (as the current user)
+      ansible.builtin.import_tasks: tasks/user.yml
+      become: no

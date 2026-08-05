@@ -1,0 +1,34 @@
+---
+# Base system and security configuration
+
+- name: Ensure UFW is installed
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+
+- name: Configure the default UFW rules (deny external access by default)
+  community.general.ufw:
+    state: enabled
+    default: deny
+    direction: incoming
+
+- name: Allow external SSH with brute-force rate limiting
+  community.general.ufw:
+    rule: limit
+    port: '22'
+    proto: tcp
+
+- name: Ensure the daily user is in the docker group (run without sudo)
+  ansible.builtin.user:
+    name: "{{ ansible_user_id }}" # Pick up the provisioning user automatically
+    groups: docker
+    append: yes
+
+- name: Install the NVIDIA proprietary driver (auto-detected)
+  ansible.builtin.shell: |
+    if lspci | grep -i nvidia > /dev/null; then
+      ubuntu-drivers autoinstall
+    fi
+  become: yes
+  changed_when: false
+

@@ -1,0 +1,38 @@
+---
+# Package management (APT, Snap, Flatpak)
+
+- name: Install core development and utility tools
+  ansible.builtin.apt:
+    name:
+      - build-essential
+      - curl
+      - git
+      - docker.io
+      - ripgrep
+      - eza
+      - unzip
+      - zip
+      - jq
+      - htop
+      - kitty
+      - mpv
+      - qimgv
+    state: present
+    update_cache: yes
+
+- name: Install system-wide Flatpak apps
+  community.general.flatpak:
+    name: "{{ item }}"
+    state: present
+    method: system
+  loop:
+    # The list could be read from the existing config; hardcoded for demonstration
+    - org.mozilla.firefox
+  ignore_errors: yes # Mirrors the best-effort handling in the Go code
+
+- name: Install LAN-specific tools (CC-Switch etc., if the package exists)
+  ansible.builtin.apt:
+    deb: "{{ item }}"
+  loop:
+    - "/usr/local/share/provisioner-ubuntu/config/cc-switch.deb"
+  ignore_errors: yes
