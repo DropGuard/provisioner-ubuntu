@@ -30,6 +30,14 @@
     state: present
     update_cache: yes
 
+
+- name: Install a minimal KDE desktop (for the Server ISO)
+  ansible.builtin.apt:
+    name:
+      - kde-plasma-desktop
+      - sddm
+      - xwayland
+    state: present
 - name: Install desktop core components (Fcitx5 and dependencies)
   ansible.builtin.apt:
     name:
