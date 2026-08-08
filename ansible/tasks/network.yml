@@ -34,6 +34,14 @@
   become: yes
   ignore_errors: yes
 
+
+- name: Wait for the Mihomo proxy port (7897) to bind
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 7897
+    state: started
+    timeout: 30
+  become: yes
 - name: Keep proxy environment variables across sudo (sudoers env_keep)
   ansible.builtin.copy:
     dest: /etc/sudoers.d/proxy
