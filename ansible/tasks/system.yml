@@ -20,7 +20,7 @@
 
 - name: Ensure the daily user is in the docker group (run without sudo)
   ansible.builtin.user:
-    name: "{{ ansible_user_id }}" # Pick up the provisioning user automatically
+    name: "{{ target_user }}"
     groups: docker
     append: yes
 
@@ -32,3 +32,19 @@
   become: yes
   changed_when: false
 
+
+- name: Configure NVIDIA Wayland best practices (kernel parameters and VRAM protection)
+  ansible.builtin.shell: |
+    if lspci | grep -i nvidia > /dev/null; then
+      # 1. Inject kernel parameters (enable modeset and fbdev)
+      if ! grep -q "nvidia_drm.modeset=1" /etc/default/grub; then
+        sed -i 's/GRUB_CMDLINE_LINUX_DEFAULT="\(.*\)"/GRUB_CMDLINE_LINUX_DEFAULT="\1 nvidia_drm.modeset=1 nvidia_drm.fbdev=1"/' /etc/default/grub
+        update-grub
+      fi
+      # 2. Inject module config (VRAM resume protection)
+      echo "options nvidia NVreg_PreserveVideoMemoryAllocations=1" > /etc/modprobe.d/nvidia-power-management.conf
+      systemctl enable nvidia-suspend nvidia-hibernate nvidia-resume
+      update-initramfs -u
+    fi
+  become: yes
+  changed_when: false
