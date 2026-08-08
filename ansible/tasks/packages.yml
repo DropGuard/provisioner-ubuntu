@@ -1,6 +1,18 @@
 ---
 # Package management (APT, Snap, Flatpak)
 
+- name: Add the Kubuntu Backports PPA for the latest KWin/Plasma fixes
+  ansible.builtin.apt_repository:
+    repo: ppa:kubuntu-ppa/backports
+    state: present
+  become: yes
+
+- name: Force a full system upgrade (including PPAs and phased updates)
+  ansible.builtin.apt:
+    upgrade: full
+    update_cache: yes
+  become: yes
+
 - name: Install core development and utility tools
   ansible.builtin.apt:
     name:
@@ -14,8 +26,18 @@
       - htop
       - kitty
       - qimgv
+      - rsync
     state: present
     update_cache: yes
+
+- name: Install desktop core components (Fcitx5 and dependencies)
+  ansible.builtin.apt:
+    name:
+      - fcitx5
+      - fcitx5-config-qt
+      - fcitx5-chinese-addons
+      - fcitx5-rime
+    state: present
 
 - name: Install system-wide Flatpak apps
   community.general.flatpak:

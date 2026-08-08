@@ -2,7 +2,10 @@
 - name: Provisioning Playbook
   hosts: localhost
   connection: local
-  become: yes  # Privilege escalation by default; use become: no or become_user inside tasks that need it
+  become: yes
+  vars:
+    target_user: "dropguard"  # Pin the daily user name
+
 
   tasks:
     - name: Run network and package source configuration
@@ -14,13 +17,16 @@
     - name: Run package installation
       ansible.builtin.import_tasks: tasks/packages.yml
 
-    - name: Run desktop and input method configuration (as the current user)
+    - name: Run desktop and input method configuration
       ansible.builtin.import_tasks: tasks/desktop.yml
-      become: no
+      become_user: "{{ target_user }}"
+
 
     - name: Run developer toolchain configuration
       ansible.builtin.import_tasks: tasks/dev_tools.yml
+      become_user: "{{ target_user }}"
 
-    - name: Run user-level config sync (as the current user)
+    - name: Run user-level config sync
       ansible.builtin.import_tasks: tasks/user.yml
-      become: no
+      become_user: "{{ target_user }}"
+

@@ -1,15 +1,6 @@
 ---
 # Desktop environment and input method configuration (KDE & Fcitx5)
 
-- name: Install Fcitx5 and its dependencies
-  ansible.builtin.apt:
-    name:
-      - fcitx5
-      - fcitx5-config-qt
-      - fcitx5-chinese-addons
-      - fcitx5-rime
-    state: present
-
 - name: Create the Fcitx5 Rime-Ice dictionary directory
   ansible.builtin.file:
     path: "~/.local/share/fcitx5/rime"
