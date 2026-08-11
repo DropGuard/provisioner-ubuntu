@@ -1,17 +1,21 @@
 ---
 # Package management (APT, Snap, Flatpak)
 
-- name: Add the Kubuntu Backports PPA for the latest KWin/Plasma fixes
-  ansible.builtin.apt_repository:
-    repo: ppa:kubuntu-ppa/backports
-    state: present
-  become: yes
+- name: Fetch the Kubuntu Backports GPG key without dirmngr
+  ansible.builtin.get_url:
+    url: "http://keyserver.ubuntu.com/pks/lookup?op=get&search=0x7EB726D45F5037D1A642C72C17FB29293721A2CD"
+    dest: /etc/apt/keyrings/kubuntu-ppa.asc
+    mode: '0644'
 
+- name: Add the Kubuntu Backports PPA for the latest KWin/Plasma fixes (needed for NVIDIA)
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/kubuntu-ppa.asc] http://ppa.launchpadcontent.net/kubuntu-ppa/backports/ubuntu {{ ansible_distribution_release }} main"
+    state: present
+    filename: kubuntu-ppa-backports
 - name: Force a full system upgrade (including PPAs and phased updates)
   ansible.builtin.apt:
     upgrade: full
     update_cache: yes
-  become: yes
 
 - name: Install core development and utility tools
   ansible.builtin.apt:
@@ -30,7 +34,6 @@
     state: present
     update_cache: yes
 
-
 - name: Install a minimal KDE desktop (for the Server ISO)
   ansible.builtin.apt:
     name:
@@ -38,6 +41,7 @@
       - sddm
       - xwayland
     state: present
+
 - name: Install desktop core components (Fcitx5 and dependencies)
   ansible.builtin.apt:
     name:
@@ -55,11 +59,9 @@
   loop:
     # The list could be read from the existing config; hardcoded for demonstration
     - org.mozilla.firefox
-  ignore_errors: yes # Mirrors the best-effort handling in the Go code
 
 - name: Install LAN-specific tools (CC-Switch etc., if the package exists)
   ansible.builtin.apt:
     deb: "{{ item }}"
   loop:
     - "/usr/local/share/provisioner-ubuntu/config/cc-switch.deb"
-  ignore_errors: yes

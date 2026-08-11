@@ -1,0 +1,62 @@
+---
+# Network and package source configuration
+
+- name: Switch the Ubuntu apt mirror to Aliyun (faster)
+  ansible.builtin.replace:
+    path: /etc/apt/sources.list.d/ubuntu.sources
+    regexp: 'cn\.archive\.ubuntu\.com|archive\.ubuntu\.com|security\.ubuntu\.com'
+    replace: 'mirrors.aliyun.com'
+
+- name: Add the official Enpass APT repository
+  ansible.builtin.shell: |
+    echo "deb https://apt.enpass.io/ stable main" > /etc/apt/sources.list.d/enpass.list
+    curl -fsSL https://apt.enpass.io/keys/enpass-linux.key > /etc/apt/trusted.gpg.d/enpass.asc
+  args:
+    creates: /etc/apt/sources.list.d/enpass.list
+  # mihomo is not up yet, so connect directly; a failure here must not block the proxy deployment that follows.
+
+- name: Download and install Clash Verge with subscription config
+  # Large downloads are slow over qemu user networking, so add --max-time plus retries to avoid
+  # The whole mihomo section is missing (every later proxied task will fail in turn).
+  ansible.builtin.shell: |
+    set -e
+    debURL="https://dl.p6p.net/clash-verge/v2.5.1/Clash.Verge_2.5.1_amd64.deb"
+    for i in 1 2 3; do
+      curl -fsSL --max-time 120 -o /tmp/clash-verge.deb "$debURL" && break
+      sleep 3
+    done
+    dpkg -i /tmp/clash-verge.deb 2>/dev/null || apt-get -f install -y
+    rm -f /tmp/clash-verge.deb
+    mkdir -p /usr/local/lib/mihomo
+    for i in 1 2 3; do
+      curl -fsSL --max-time 60 -A "clash-verge/v2.5.1" "$(cat /usr/local/share/provisioner-ubuntu/config/proxy-subscription.txt)" -o "/usr/local/lib/mihomo/config.yaml" && break
+      sleep 3
+    done
+  args:
+    creates: /usr/local/lib/mihomo/config.yaml
+  # mihomo is not up yet, so fetch the deb and the subscription directly.
+
+- name: Start mihomo (if not running)
+  # Use pgrep -x for an exact process-name match; -f would also match this task's own shell
+  # (its cmdline contains "verge-mihomo", which makes the check false and skips startup).
+  ansible.builtin.shell: |
+    if ! pgrep -x verge-mihomo >/dev/null 2>&1; then
+      nohup /usr/bin/verge-mihomo -f "/usr/local/lib/mihomo/config.yaml" -d "/usr/lib/Clash Verge/resources" > "/usr/local/lib/mihomo/mihomo.log" 2>&1 &
+    fi
+
+- name: Wait for the Mihomo proxy port to bind
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 7890
+    state: started
+    timeout: 60
+
+- name: Keep proxy environment variables across sudo (sudoers env_keep)
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/proxy
+    content: 'Defaults env_keep += "http_proxy https_proxy all_proxy"'
+    mode: '0440'
+
+- name: Update the APT cache
+  ansible.builtin.apt:
+    update_cache: yes

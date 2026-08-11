@@ -22,17 +22,14 @@
   ansible.builtin.copy:
     src: "../../config/mise.toml" # Points at the repo-root config
     dest: "~/.config/mise/config.toml"
-  ignore_errors: yes
 
 - name: Activate Mise global tools (installs Node, Python, etc.)
   ansible.builtin.shell: "~/.local/bin/mise install"
   args:
     chdir: "~/.config/mise"
-  ignore_errors: yes
 
-- name: Install global NPM packages (Claude Code etc.)
-  community.general.npm:
-    name: "@anthropic-ai/claude-code"
-    global: yes
-    executable: "~/.local/share/mise/installs/node/latest/bin/npm" # Assumes node installed via mise
-  ignore_errors: yes
+- name: Install Claude Code (standalone, no Node dependency)
+  ansible.builtin.shell: |
+    curl -fsSL https://claude.ai/install.sh | bash
+  args:
+    creates: "~/.claude/bin/claude"

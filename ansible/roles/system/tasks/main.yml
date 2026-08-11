@@ -18,6 +18,11 @@
     port: '22'
     proto: tcp
 
+- name: Ensure the docker group exists (docker.io is installed later in packages.yml, so create the group first)
+  ansible.builtin.group:
+    name: docker
+    state: present
+
 - name: Ensure the daily user is in the docker group (run without sudo)
   ansible.builtin.user:
     name: "{{ target_user }}"
@@ -29,9 +34,7 @@
     if lspci | grep -i nvidia > /dev/null; then
       ubuntu-drivers autoinstall
     fi
-  become: yes
   changed_when: false
-
 
 - name: Configure NVIDIA Wayland best practices (kernel parameters and VRAM protection)
   ansible.builtin.shell: |
@@ -46,5 +49,4 @@
       systemctl enable nvidia-suspend nvidia-hibernate nvidia-resume
       update-initramfs -u
     fi
-  become: yes
   changed_when: false

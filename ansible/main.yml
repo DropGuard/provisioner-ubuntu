@@ -4,29 +4,40 @@
   connection: local
   become: yes
   vars:
-    target_user: "dropguard"  # Pin the daily user name
+    target_user: "dailyuser"
+    proxy_env:
+      http_proxy: "http://127.0.0.1:{{ mihomo_port | default('7890') }}"
+      https_proxy: "http://127.0.0.1:{{ mihomo_port | default('7890') }}"
+      DEBIAN_FRONTEND: noninteractive
+      NEEDRESTART_MODE: a
+      NEEDRESTART_FRONTEND: noninteractive
 
+  pre_tasks:
+    - name: Block APT service autostart (avoids kernel/systemd deadlock in headless VMs)
+      ansible.builtin.copy:
+        dest: /usr/sbin/policy-rc.d
+        content: |
+          #!/bin/sh
+          exit 101
+        mode: '0755'
+    
+    - name: Pre-create the Homebrew directory to fix permissions (as root)
+      ansible.builtin.file:
+        path: /home/linuxbrew/.linuxbrew
+        state: directory
+        owner: "{{ target_user }}"
+        group: "{{ target_user }}"
+        mode: '0755'
 
-  tasks:
-    - name: Run network and package source configuration
-      ansible.builtin.import_tasks: tasks/network.yml
-
-    - name: Run base system and security configuration
-      ansible.builtin.import_tasks: tasks/system.yml
-
-    - name: Run package installation
-      ansible.builtin.import_tasks: tasks/packages.yml
-
-    - name: Run desktop and input method configuration
-      ansible.builtin.import_tasks: tasks/desktop.yml
-      become_user: "{{ target_user }}"
-
-
-    - name: Run developer toolchain configuration
-      ansible.builtin.import_tasks: tasks/dev_tools.yml
-      become_user: "{{ target_user }}"
-
-    - name: Run user-level config sync
-      ansible.builtin.import_tasks: tasks/user.yml
-      become_user: "{{ target_user }}"
-
+  roles:
+    - { role: network }
+    - { role: system }
+    - { role: packages, environment: "{{ proxy_env }}" }
+    - { role: desktop, environment: "{{ proxy_env }}", become_user: "{{ target_user }}" }
+    - { role: dev_tools, environment: "{{ proxy_env }}", become_user: "{{ target_user }}" }
+    - { role: user, become_user: "{{ target_user }}" }
+  post_tasks:
+    - name: Unblock APT service autostart
+      ansible.builtin.file:
+        path: /usr/sbin/policy-rc.d
+        state: absent

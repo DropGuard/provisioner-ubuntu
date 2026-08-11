@@ -12,6 +12,13 @@
     repo: 'https://github.com/iDvel/rime-ice.git'
     dest: "~/.local/share/fcitx5/rime"
     depth: 1
+  # The GitHub fetch is fragile; on failure only log it, without skipping the fcitx5 defaults later in this file.
+
+- name: Create the Fcitx5 environment.d directory
+  ansible.builtin.file:
+    path: "~/.config/environment.d"
+    state: directory
+    mode: '0755'
 
 - name: Write Fcitx5 environment variables (environment.d)
   ansible.builtin.copy:
@@ -21,6 +28,11 @@
       SDL_IM_MODULE=fcitx5
       GLFW_IM_MODULE=ibus
     mode: '0644'
+- name: Create the Fcitx5 config directory
+  ansible.builtin.file:
+    path: "~/.config/fcitx5"
+    state: directory
+    mode: '0755'
 
 - name: Write the Fcitx5 profile directly (Rime as default)
   ansible.builtin.copy:
@@ -43,11 +55,9 @@
       0=Default
     mode: '0644'
 
-
 - name: Set default image and video apps (qimgv)
   ansible.builtin.shell: |
     xdg-mime default qimgv.desktop image/jpeg image/png image/gif image/webp image/bmp image/tiff
-  ignore_errors: yes
 
 - name: Create the Konsole custom profile directory
   ansible.builtin.file:
@@ -62,7 +72,7 @@
       [Appearance]
       ColorScheme=Breeze
       Font=JetBrainsMono NF,14,-1,5,50,0,0,0,0,0
-      
+
       [General]
       Name=Dropguard
       Parent=FALLBACK/
@@ -74,7 +84,7 @@
     content: |
       [Desktop Entry]
       DefaultProfile=Dropguard.profile
-      
+
       [General]
       ConfigVersion=1
     mode: '0644'
