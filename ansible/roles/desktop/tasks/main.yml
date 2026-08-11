@@ -88,3 +88,11 @@
       [General]
       ConfigVersion=1
     mode: '0644'
+
+- name: Configure Firefox env vars for NVIDIA hardware decoding (Flatpak override)
+  ansible.builtin.command: flatpak override --user --env={{ item }} org.mozilla.firefox
+  loop:
+    - MOZ_DISABLE_RDD_SANDBOX=1
+    - LIBVA_DRIVER_NAME=nvidia
+  # This may warn in a purely non-interactive environment without X11/Wayland, but the config is still written
+  ignore_errors: yes
