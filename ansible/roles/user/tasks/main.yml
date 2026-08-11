@@ -52,8 +52,8 @@
       # -------------------------------
 
 
-- name: Sync dotfiles into the home directory
-  ansible.builtin.copy:
-    src: "../../dotfiles/"
-    dest: "~/"
-    mode: preserve
+- name: Sync dotfiles with GNU Stow (symlink to prevent config drift)
+  ansible.builtin.shell: stow --restow --target="{{ ansible_env.HOME }}" dotfiles
+  args:
+    chdir: "{{ playbook_dir | dirname }}"
+  # Note: if a real file was created earlier with copy, stow reports a conflict; delete the old real file once by hand.
