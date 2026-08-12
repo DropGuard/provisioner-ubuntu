@@ -61,6 +61,7 @@
   loop:
     # The list could be read from the existing config; hardcoded for demonstration
     - org.mozilla.firefox
+    - io.github.peazip.PeaZip
 
 - name: Install LAN-specific tools (CC-Switch etc., if the package exists)
   ansible.builtin.apt:
