@@ -110,6 +110,13 @@ func testProvisionCmd() *cobra.Command {
 				if state == "failed" {
 					return fmt.Errorf("first-boot.service FAILED — provision did not complete\ndebug: %s", debugBootHint(overlay, work))
 				}
+
+				// Assert graphical autologin: when SDDM is active, the daily user must already be logged into a session
+				fmt.Println("asserting desktop graphical session autologin...")
+				desktopCheckCmd := `if systemctl is-active --quiet sddm; then loginctl list-sessions --no-legend | grep -q 'dailyuser' || { echo 'ERROR: SDDM is active but dailyuser session is not logged in (autologin failed)'; exit 1; }; fi`
+				if out, err := vmtest.SshRun(sess.SSH, desktopCheckCmd, 30*time.Second); err != nil {
+					return fmt.Errorf("desktop autologin assertion FAILED: %w\n%s\ndebug: %s", err, out, debugBootHint(overlay, work))
+				}
 			} else {
 				fmt.Println("check-only: reusing the already-provisioned image, skipping re-provision")
 			}
