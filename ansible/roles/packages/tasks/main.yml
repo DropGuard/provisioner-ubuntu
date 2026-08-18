@@ -43,13 +43,15 @@
       - xwayland
     state: present
 
-- name: Install desktop core components (Fcitx5 and dependencies)
+- name: Install desktop core components (Fcitx5, CJK fonts and dependencies)
   ansible.builtin.apt:
     name:
       - fcitx5
       - fcitx5-config-qt
       - fcitx5-chinese-addons
       - fcitx5-rime
+      - fonts-noto-cjk
+      - fonts-noto-color-emoji
       - nvidia-vaapi-driver
     state: present
 
@@ -62,9 +64,16 @@
     # The list could be read from the existing config; hardcoded for demonstration
     - org.mozilla.firefox
     - io.github.peazip.PeaZip
+    - com.bilingify.readest
 
 - name: Install LAN-specific tools (CC-Switch etc., if the package exists)
   ansible.builtin.apt:
     deb: "{{ item }}"
   loop:
     - "/usr/local/share/provisioner-ubuntu/config/cc-switch.deb"
+
+
+- name: Set Kitty as the system default terminal (x-terminal-emulator)
+  community.alternatives.alternatives:
+    name: x-terminal-emulator
+    path: /usr/bin/kitty

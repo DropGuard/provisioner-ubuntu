@@ -57,37 +57,12 @@
 
 - name: Set default image and video apps (qimgv)
   ansible.builtin.shell: |
-    xdg-mime default qimgv.desktop image/jpeg image/png image/gif image/webp image/bmp image/tiff
-
-- name: Create the Konsole custom profile directory
-  ansible.builtin.file:
-    path: "~/.local/share/konsole"
-    state: directory
-    mode: '0755'
-
-- name: Inject a Konsole profile with Nerd Font
-  ansible.builtin.copy:
-    dest: "~/.local/share/konsole/Dropguard.profile"
-    content: |
-      [Appearance]
-      ColorScheme=Breeze
-      Font=JetBrainsMono NF,14,-1,5,50,0,0,0,0,0
-
-      [General]
-      Name=Dropguard
-      Parent=FALLBACK/
-    mode: '0644'
-
-- name: Set as the KDE global default terminal profile
-  ansible.builtin.copy:
-    dest: "~/.config/konsolerc"
-    content: |
-      [Desktop Entry]
-      DefaultProfile=Dropguard.profile
-
-      [General]
-      ConfigVersion=1
-    mode: '0644'
+    if [ "$(xdg-mime query default image/jpeg)" != "qimgv.desktop" ]; then
+      xdg-mime default qimgv.desktop image/jpeg image/png image/gif image/webp image/bmp image/tiff
+      echo "changed"
+    fi
+  register: mime_qimgv
+  changed_when: "'changed' in mime_qimgv.stdout"
 
 - name: Configure Firefox env vars for NVIDIA hardware decoding (Flatpak override)
   ansible.builtin.command: flatpak override --user --env={{ item }} org.mozilla.firefox
@@ -103,20 +78,21 @@
     state: directory
     mode: '0755'
 
-- name: Pre-seed Firefox profiles.ini (a real file, not a symlink, to satisfy the sandbox)
-  ansible.builtin.copy:
-    dest: "~/.var/app/org.mozilla.firefox/config/mozilla/firefox/profiles.ini"
-    content: |
-      [Profile0]
-      Name=default
-      IsRelative=1
-      Path=default
-      Default=1
-
-      [General]
-      StartWithLastProfile=1
-      Version=2
+- name: Pre-seed Firefox profiles.ini (declarative partial config, leaves native generation intact)
+  community.general.ini_file:
+    path: "~/.var/app/org.mozilla.firefox/config/mozilla/firefox/profiles.ini"
+    section: "{{ item.section }}"
+    option: "{{ item.option }}"
+    value: "{{ item.value }}"
     mode: '0644'
+    create: yes
+  loop:
+    - { section: 'Profile0', option: 'Name', value: 'default' }
+    - { section: 'Profile0', option: 'IsRelative', value: '1' }
+    - { section: 'Profile0', option: 'Path', value: 'default' }
+    - { section: 'Profile0', option: 'Default', value: '1' }
+    - { section: 'General', option: 'StartWithLastProfile', value: '1' }
+    - { section: 'General', option: 'Version', value: '2' }
 
 - name: Pre-seed Firefox user.js to enable hardware decoding
   ansible.builtin.copy:
@@ -128,4 +104,25 @@
 
 - name: Set PeaZip as the default archive manager
   ansible.builtin.shell: |
-    xdg-mime default io.github.peazip.PeaZip.desktop application/zip application/x-7z-compressed application/x-rar application/x-tar application/gzip application/x-bzip2 application/x-xz
+    if [ "$(xdg-mime query default application/zip)" != "io.github.peazip.PeaZip.desktop" ]; then
+      xdg-mime default io.github.peazip.PeaZip.desktop application/zip application/x-7z-compressed application/x-rar application/x-tar application/gzip application/x-bzip2 application/x-xz
+      echo "changed"
+    fi
+  register: mime_peazip
+  changed_when: "'changed' in mime_peazip.stdout"
+
+
+- name: Set Kitty as the KDE Plasma default terminal
+  ansible.builtin.command: kwriteconfig6 --file kdeglobals --group General --key TerminalApplication --type string "kitty"
+
+- name: Create the Haruna config directory
+  ansible.builtin.file:
+    path: "~/.config/haruna"
+    state: directory
+    mode: '0755'
+
+- name: Physically copy the Haruna baseline config (isolate playback history from the repo)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir | dirname }}/config/haruna/"
+    dest: "~/.config/haruna/"
+    mode: '0644'
