@@ -29,24 +29,68 @@
     groups: docker
     append: yes
 
-- name: Install the NVIDIA proprietary driver (auto-detected)
-  ansible.builtin.shell: |
-    if lspci | grep -i nvidia > /dev/null; then
-      ubuntu-drivers autoinstall
-    fi
+- name: Check for an NVIDIA GPU
+  ansible.builtin.shell: lspci | grep -i nvidia
+  register: nvidia_check
+  failed_when: false
   changed_when: false
 
-- name: Configure NVIDIA Wayland best practices (kernel parameters and VRAM protection)
-  ansible.builtin.shell: |
-    if lspci | grep -i nvidia > /dev/null; then
-      # 1. Inject kernel parameters (enable modeset and fbdev)
-      if ! grep -q "nvidia_drm.modeset=1" /etc/default/grub; then
-        sed -i 's/GRUB_CMDLINE_LINUX_DEFAULT="\(.*\)"/GRUB_CMDLINE_LINUX_DEFAULT="\1 nvidia_drm.modeset=1 nvidia_drm.fbdev=1"/' /etc/default/grub
-        update-grub
-      fi
-      # 2. Inject module config (VRAM resume protection)
-      echo "options nvidia NVreg_PreserveVideoMemoryAllocations=1" > /etc/modprobe.d/nvidia-power-management.conf
-      systemctl enable nvidia-suspend nvidia-hibernate nvidia-resume
-      update-initramfs -u
-    fi
-  changed_when: false
+- name: Install the NVIDIA proprietary driver (auto-detected)
+  ansible.builtin.shell: ubuntu-drivers autoinstall
+  args:
+    creates: /usr/bin/nvidia-smi
+  when: nvidia_check.rc == 0
+
+- name: Configure NVIDIA Wayland best practices (kernel parameters)
+  ansible.builtin.copy:
+    dest: /etc/default/grub.d/99-nvidia-wayland.cfg
+    content: |
+      GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT nvidia_drm.modeset=1 nvidia_drm.fbdev=1"
+    mode: '0644'
+  when: nvidia_check.rc == 0
+  notify: update grub
+
+- name: Configure the NVIDIA VRAM resume protection module
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/nvidia-power-management.conf
+    content: "options nvidia NVreg_PreserveVideoMemoryAllocations=1\n"
+    mode: '0644'
+  when: nvidia_check.rc == 0
+  notify: update initramfs
+
+- name: Enable NVIDIA suspend/resume services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: yes
+  loop:
+    - nvidia-suspend
+    - nvidia-hibernate
+    - nvidia-resume
+  when: nvidia_check.rc == 0
+
+
+- name: Raise inotify instance and watch limits (fixes watcher exhaustion warnings)
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/90-override.conf
+    state: present
+    reload: yes
+  loop:
+    - { name: 'fs.inotify.max_user_instances', value: '8192' }
+    - { name: 'fs.inotify.max_user_watches', value: '524288' }
+
+- name: Create the SDDM config directory
+  ansible.builtin.file:
+    path: /etc/sddm.conf.d
+    state: directory
+    mode: '0755'
+
+- name: Configure SDDM autologin into Plasma Wayland (zero-interaction boot to desktop)
+  ansible.builtin.copy:
+    dest: /etc/sddm.conf.d/autologin.conf
+    content: |
+      [Autologin]
+      User={{ target_user }}
+      Session=plasmawayland
+    mode: '0644'
