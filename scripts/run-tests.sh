@@ -24,10 +24,10 @@ fi
 
 echo -e "\n[1/2] Baking golden image (Stage 1: Base) ..."
 # Add proxy arguments only if the proxy responds
-PROXY_FLAG=""
+PROXY_ARGS=()
 if curl -s -m 1 "$HOST_PROXY_TEST" >/dev/null; then
     echo "  > Local apt cache detected at $HOST_PROXY_TEST, enabling for the VM ($VM_APT_PROXY)"
-    PROXY_FLAG="--apt-proxy $VM_APT_PROXY"
+    PROXY_ARGS=("--apt-proxy" "$VM_APT_PROXY")
 else
     echo "  > No local apt cache detected, will fetch directly"
 fi
@@ -36,7 +36,7 @@ XDG_CACHE_HOME="$CACHE_DIR" go run ./cmd/provisioner test-vm \
     --golden \
     --iso "$ISO_PATH" \
     --work "$WORK_DIR" \
-    $PROXY_FLAG
+    "${PROXY_ARGS[@]}"
 
 echo -e "\n[2/2] Running full provisioning and validation (Stage 2: Provision) ..."
 XDG_CACHE_HOME="$CACHE_DIR" go run ./cmd/provisioner test-e2e \
@@ -44,7 +44,8 @@ XDG_CACHE_HOME="$CACHE_DIR" go run ./cmd/provisioner test-e2e \
     --serial "50026B727200FDDC"
 
 echo -e "\n[3/3] Running full provisioning and validation (Stage 3) ..."
-GOLDEN_BASE=$(ls -t "$CACHE_DIR"/vmtest-golden/*.qcow2 | head -n 1)
+# shellcheck disable=SC2012
+GOLDEN_BASE=$(ls -t "$CACHE_DIR"/vmtest-golden/*.qcow2 2>/dev/null | head -n 1)
 if [ -z "$GOLDEN_BASE" ]; then
     echo "❌ Error: no baked golden image found"
     exit 1
