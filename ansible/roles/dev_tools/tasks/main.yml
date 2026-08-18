@@ -20,11 +20,13 @@
 
 - name: Copy the Mise config file (if present)
   ansible.builtin.copy:
-    src: "../../config/mise.toml" # Points at the repo-root config
+    src: "{{ playbook_dir | dirname }}/config/mise.toml"
     dest: "~/.config/mise/config.toml"
 
 - name: Activate Mise global tools (installs Node, Python, etc.)
   ansible.builtin.shell: "~/.local/bin/mise install"
+  environment:
+    MISE_YES: "1"
   args:
     chdir: "~/.config/mise"
 
@@ -33,3 +35,21 @@
     curl -fsSL https://claude.ai/install.sh | bash
   args:
     creates: "~/.claude/bin/claude"
+
+- name: Create the user fonts directory
+  ansible.builtin.file:
+    path: "~/.local/share/fonts"
+    state: directory
+    mode: '0755'
+
+- name: Download and extract JetBrainsMono Nerd Font (needed for terminal icons)
+  ansible.builtin.unarchive:
+    src: "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.tar.xz"
+    dest: "~/.local/share/fonts"
+    remote_src: yes
+    creates: "~/.local/share/fonts/JetBrainsMonoNerdFont-Regular.ttf"
+  register: font_install
+
+- name: Refresh the user font cache
+  ansible.builtin.command: fc-cache -f
+  when: font_install.changed

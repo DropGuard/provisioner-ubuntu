@@ -37,7 +37,7 @@
       eval "$(zoxide init bash)" 2>/dev/null || true
 
       # >>> Proxy toggles <<<
-      alias proxy='export http_proxy="http://127.0.0.1:7897" https_proxy="http://127.0.0.1:7897" all_proxy="socks5://127.0.0.1:7897"; echo "Terminal proxy ON"'
+      alias proxy='export http_proxy="http://127.0.0.1:7890" https_proxy="http://127.0.0.1:7890" all_proxy="socks5://127.0.0.1:7890"; echo "Terminal proxy ON"'
       alias unproxy='unset http_proxy https_proxy all_proxy; echo "Terminal proxy OFF"'
 
       # >>> yazi: cwd on exit <<<
@@ -52,8 +52,8 @@
       # -------------------------------
 
 
-- name: Sync dotfiles with GNU Stow (symlink to prevent config drift)
-  ansible.builtin.shell: stow --restow --target="{{ ansible_env.HOME }}" dotfiles
+- name: Sync dotfiles with GNU Stow (symlink and adopt existing files)
+  ansible.builtin.shell: stow --restow --adopt --target="{{ ansible_env.HOME }}" dotfiles
   args:
     chdir: "{{ playbook_dir | dirname }}"
   # Note: if a real file was created earlier with copy, stow reports a conflict; delete the old real file once by hand.

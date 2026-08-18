@@ -41,3 +41,13 @@
       ansible.builtin.file:
         path: /usr/sbin/policy-rc.d
         state: absent
+
+
+    - name: Provisioning done, stop the background Mihomo proxy
+      ansible.builtin.shell: pkill -x verge-mihomo || true
+      changed_when: false
+
+    - name: Handover complete, disable the first-boot service
+      ansible.builtin.systemd:
+        name: first-boot.service
+        enabled: no
