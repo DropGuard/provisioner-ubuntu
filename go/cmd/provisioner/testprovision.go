@@ -117,6 +117,27 @@ func testProvisionCmd() *cobra.Command {
 				if out, err := vmtest.SshRun(sess.SSH, desktopCheckCmd, 30*time.Second); err != nil {
 					return fmt.Errorf("desktop autologin assertion FAILED: %w\n%s\ndebug: %s", err, out, debugBootHint(overlay, work))
 				}
+
+				// Assert the developer terminal environment: the daily user must resolve mise-managed toolchains both interactively and at login/desktop
+				fmt.Println("asserting developer terminal environment & mise shims...")
+				envCheckCmd := `
+set -e
+# 1. Verify the shim files were actually created
+test -f "$HOME/.local/share/mise/shims/java"
+test -f "$HOME/.local/share/mise/shims/mvn"
+test -f "$HOME/.local/share/mise/shims/node"
+
+# 2. Verify the interactive shell environment (loads .bashrc)
+bash -i -c "which java mvn node && java -version" >/dev/null
+
+# 3. Verify the login session and desktop GUI inherit the environment (shims PATH from .profile)
+bash --login -c "which java mvn node" >/dev/null
+
+echo "DEVELOPER_ENV_OK"
+`
+				if out, err := vmtest.SshRun(sess.SSH, envCheckCmd, 30*time.Second); err != nil || !strings.Contains(out, "DEVELOPER_ENV_OK") {
+					return fmt.Errorf("developer environment assertion FAILED: %w\n%s\ndebug: %s", err, out, debugBootHint(overlay, work))
+				}
 			} else {
 				fmt.Println("check-only: reusing the already-provisioned image, skipping re-provision")
 			}

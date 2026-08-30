@@ -30,6 +30,10 @@
   args:
     chdir: "~/.config/mise"
 
+- name: Generate initial Mise shims (java/mvn/node usable immediately)
+  ansible.builtin.shell: "~/.local/bin/mise reshim"
+
+
 - name: Install Claude Code (standalone, no Node dependency)
   ansible.builtin.shell: |
     curl -fsSL https://claude.ai/install.sh | bash

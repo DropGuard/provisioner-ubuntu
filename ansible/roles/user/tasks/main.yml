@@ -22,17 +22,36 @@
   when: lookup('env', item.env) != ''
 
 
+- name: Inject global environment variables into ~/.profile (visible to GUI, desktop session and non-interactive children)
+  ansible.builtin.blockinfile:
+    path: "~/.profile"
+    create: yes
+    block: |
+      # --- provisioner system-wide paths ---
+      if [ -d "$HOME/.local/bin" ]; then
+        PATH="$HOME/.local/bin:$PATH"
+      fi
+      if [ -d "$HOME/.local/share/mise/shims" ]; then
+        PATH="$HOME/.local/share/mise/shims:$PATH"
+      fi
+      if [ -d "/home/linuxbrew/.linuxbrew/bin" ]; then
+        PATH="/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:$PATH"
+      fi
+      export PATH
+      # -------------------------------------
+
 - name: Inject dev environment paths into .bashrc (Brew, Mise)
   ansible.builtin.blockinfile:
     path: "~/.bashrc"
     create: yes
     block: |
       # --- provisioner environment ---
+      export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
       if [ -f /home/linuxbrew/.linuxbrew/bin/brew ]; then
         eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
       fi
       if [ -f ~/.local/bin/mise ]; then
-        eval "$(mise activate bash)"
+        eval "$(~/.local/bin/mise activate bash)"
       fi
       eval "$(zoxide init bash)" 2>/dev/null || true
 
@@ -53,7 +72,7 @@
 
 
 - name: Sync dotfiles with GNU Stow (symlink and adopt existing files)
-  ansible.builtin.shell: stow --restow --adopt --target="{{ ansible_env.HOME }}" dotfiles
+  ansible.builtin.shell: stow --restow --adopt --target="/home/{{ target_user }}" dotfiles
   args:
     chdir: "{{ playbook_dir | dirname }}"
   # Note: if a real file was created earlier with copy, stow reports a conflict; delete the old real file once by hand.
