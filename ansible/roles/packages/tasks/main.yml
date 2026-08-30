@@ -32,6 +32,10 @@
       - qimgv
       - rsync
       - stow
+      - ghostwriter
+      - earlyoom
+      - zram-tools
+      - flatpak
     state: present
     update_cache: yes
 
@@ -55,6 +59,13 @@
       - nvidia-vaapi-driver
     state: present
 
+- name: Add the Flathub remote
+  community.general.flatpak_remote:
+    name: flathub
+    state: present
+    flatpakrepo_url: https://dl.flathub.org/repo/flathub.flatpakrepo
+    method: system
+
 - name: Install system-wide Flatpak apps
   community.general.flatpak:
     name: "{{ item }}"
@@ -66,14 +77,18 @@
     - io.github.peazip.PeaZip
     - com.bilingify.readest
 
+- name: Check for the optional LAN tool package (e.g. CC-Switch)
+  ansible.builtin.stat:
+    path: "/usr/local/share/provisioner-ubuntu/config/cc-switch.deb"
+  register: cc_switch_deb
+
 - name: Install LAN-specific tools (CC-Switch etc., if the package exists)
   ansible.builtin.apt:
-    deb: "{{ item }}"
-  loop:
-    - "/usr/local/share/provisioner-ubuntu/config/cc-switch.deb"
+    deb: "/usr/local/share/provisioner-ubuntu/config/cc-switch.deb"
+  when: cc_switch_deb.stat.exists
 
 
 - name: Set Kitty as the system default terminal (x-terminal-emulator)
-  community.alternatives.alternatives:
+  community.general.alternatives:
     name: x-terminal-emulator
     path: /usr/bin/kitty

@@ -20,16 +20,18 @@
   # The whole mihomo section is missing (every later proxied task will fail in turn).
   ansible.builtin.shell: |
     set -e
-    debURL="https://dl.p6p.net/clash-verge/v2.5.1/Clash.Verge_2.5.1_amd64.deb"
+    debURL="https://dl.p6p.net/clash-verge/v2.5.2/Clash.Verge_2.5.2_amd64.deb"
+    ghURL="https://github.com/clash-verge-rev/clash-verge-rev/releases/download/v2.5.2/Clash.Verge_2.5.2_amd64.deb"
     for i in 1 2 3; do
-      curl -fsSL --max-time 120 -o /tmp/clash-verge.deb "$debURL" && break
+      (curl -fsSL --max-time 60 -o /tmp/clash-verge.deb "$debURL" || curl -fsSL --max-time 120 -o /tmp/clash-verge.deb "$ghURL") && break
       sleep 3
     done
-    dpkg -i /tmp/clash-verge.deb 2>/dev/null || apt-get -f install -y
+    apt-get update -y
+    apt-get install -y /tmp/clash-verge.deb || { dpkg -i /tmp/clash-verge.deb && apt-get -f install -y; }
     rm -f /tmp/clash-verge.deb
     mkdir -p /usr/local/lib/mihomo
     for i in 1 2 3; do
-      curl -fsSL --max-time 60 -A "clash-verge/v2.5.1" "$(cat /usr/local/share/provisioner-ubuntu/config/proxy-subscription.txt)" -o "/usr/local/lib/mihomo/config.yaml" && break
+      curl -fsSL --max-time 60 -A "clash-verge/v2.5.2" "$(cat /usr/local/share/provisioner-ubuntu/config/proxy-subscription.txt)" -o "/usr/local/lib/mihomo/config.yaml" && break
       sleep 3
     done
   args:
