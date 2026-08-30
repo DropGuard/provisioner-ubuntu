@@ -69,7 +69,15 @@
   when: nvidia_check.rc == 0
 
 
-- name: Raise inotify instance and watch limits (fixes watcher exhaustion warnings)
+- name: Configure Zswap (kernel parameters, prevents swap thrashing)
+  ansible.builtin.copy:
+    dest: /etc/default/grub.d/99-zswap.cfg
+    content: |
+      GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT zswap.enabled=1 zswap.compressor=lzo-rle zswap.max_pool_percent=20"
+    mode: '0644'
+  notify: update grub
+
+- name: Tune swap and inotify limits (prevent thrashing and watcher exhaustion)
   ansible.posix.sysctl:
     name: "{{ item.name }}"
     value: "{{ item.value }}"
@@ -79,6 +87,7 @@
   loop:
     - { name: 'fs.inotify.max_user_instances', value: '8192' }
     - { name: 'fs.inotify.max_user_watches', value: '524288' }
+    - { name: 'vm.swappiness', value: '10' }
 
 - name: Create the SDDM config directory
   ansible.builtin.file:
