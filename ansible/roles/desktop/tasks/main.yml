@@ -111,6 +111,15 @@
   register: mime_peazip
   changed_when: "'changed' in mime_peazip.stdout"
 
+- name: Set Ghostwriter as the default Markdown editor
+  ansible.builtin.shell: |
+    if [ "$(xdg-mime query default text/markdown)" != "org.kde.ghostwriter.desktop" ]; then
+      xdg-mime default org.kde.ghostwriter.desktop text/markdown text/x-markdown
+      echo "changed"
+    fi
+  register: mime_ghostwriter
+  changed_when: "'changed' in mime_ghostwriter.stdout"
+
 
 - name: Set Kitty as the KDE Plasma default terminal
   ansible.builtin.command: kwriteconfig6 --file kdeglobals --group General --key TerminalApplication --type string "kitty"
