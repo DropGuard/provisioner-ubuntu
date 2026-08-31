@@ -1,47 +1,45 @@
 ---
-# Base system and security configuration
-
-- name: Ensure UFW is installed
+- name: Ensure ufw installed
   ansible.builtin.apt:
     name: ufw
     state: present
 
-- name: Configure the default UFW rules (deny external access by default)
+- name: Configure default ufw rules
   community.general.ufw:
     state: enabled
     default: deny
     direction: incoming
 
-- name: Allow external SSH with brute-force rate limiting
+- name: Allow rate-limited SSH
   community.general.ufw:
     rule: limit
     port: '22'
     proto: tcp
 
-- name: Ensure the docker group exists (docker.io is installed later in packages.yml, so create the group first)
+- name: Ensure docker group exists
   ansible.builtin.group:
     name: docker
     state: present
 
-- name: Ensure the daily user is in the docker group (run without sudo)
+- name: Add dailyuser to docker group
   ansible.builtin.user:
     name: "{{ target_user }}"
     groups: docker
     append: yes
 
-- name: Check for an NVIDIA GPU
+- name: Check for NVIDIA GPU
   ansible.builtin.shell: lspci | grep -i nvidia
   register: nvidia_check
   failed_when: false
   changed_when: false
 
-- name: Install the NVIDIA proprietary driver (auto-detected)
+- name: Install NVIDIA drivers
   ansible.builtin.shell: ubuntu-drivers autoinstall
   args:
     creates: /usr/bin/nvidia-smi
   when: nvidia_check.rc == 0
 
-- name: Configure NVIDIA Wayland best practices (kernel parameters)
+- name: Configure NVIDIA Wayland kernel parameters
   ansible.builtin.copy:
     dest: /etc/default/grub.d/99-nvidia-wayland.cfg
     content: |
@@ -50,7 +48,7 @@
   when: nvidia_check.rc == 0
   notify: update grub
 
-- name: Configure the NVIDIA VRAM resume protection module
+- name: Configure NVIDIA power management
   ansible.builtin.copy:
     dest: /etc/modprobe.d/nvidia-power-management.conf
     content: "options nvidia NVreg_PreserveVideoMemoryAllocations=1\n"
@@ -58,7 +56,7 @@
   when: nvidia_check.rc == 0
   notify: update initramfs
 
-- name: Enable NVIDIA suspend/resume services
+- name: Enable NVIDIA systemd power services
   ansible.builtin.systemd:
     name: "{{ item }}"
     enabled: yes
@@ -68,8 +66,7 @@
     - nvidia-resume
   when: nvidia_check.rc == 0
 
-
-- name: Configure Zswap (kernel parameters, prevents swap thrashing)
+- name: Configure zswap compression
   ansible.builtin.copy:
     dest: /etc/default/grub.d/99-zswap.cfg
     content: |
@@ -77,7 +74,7 @@
     mode: '0644'
   notify: update grub
 
-- name: Tune swap and inotify limits (prevent thrashing and watcher exhaustion)
+- name: Tune sysctl inotify and swappiness
   ansible.posix.sysctl:
     name: "{{ item.name }}"
     value: "{{ item.value }}"
@@ -89,13 +86,22 @@
     - { name: 'fs.inotify.max_user_watches', value: '524288' }
     - { name: 'vm.swappiness', value: '10' }
 
-- name: Create the SDDM config directory
+- name: Limit journald log size
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/99-journal-size.conf
+    content: |
+      [Journal]
+      SystemMaxUse=100M
+    mode: '0644'
+  notify: restart journald
+
+- name: Create SDDM config dir
   ansible.builtin.file:
     path: /etc/sddm.conf.d
     state: directory
     mode: '0755'
 
-- name: Configure SDDM autologin into Plasma Wayland (zero-interaction boot to desktop)
+- name: Configure SDDM autologin
   ansible.builtin.copy:
     dest: /etc/sddm.conf.d/autologin.conf
     content: |

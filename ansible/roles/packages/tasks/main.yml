@@ -1,23 +1,22 @@
 ---
-# Package management (APT, Snap, Flatpak)
-
-- name: Fetch the Kubuntu Backports GPG key without dirmngr
+- name: Fetch Kubuntu Backports GPG key
   ansible.builtin.get_url:
     url: "http://keyserver.ubuntu.com/pks/lookup?op=get&search=0x7EB726D45F5037D1A642C72C17FB29293721A2CD"
     dest: /etc/apt/keyrings/kubuntu-ppa.asc
     mode: '0644'
 
-- name: Add the Kubuntu Backports PPA for the latest KWin/Plasma fixes (needed for NVIDIA)
+- name: Add Kubuntu Backports PPA
   ansible.builtin.apt_repository:
     repo: "deb [signed-by=/etc/apt/keyrings/kubuntu-ppa.asc] http://ppa.launchpadcontent.net/kubuntu-ppa/backports/ubuntu {{ ansible_distribution_release }} main"
     state: present
     filename: kubuntu-ppa-backports
-- name: Force a full system upgrade (including PPAs and phased updates)
+
+- name: Upgrade all packages
   ansible.builtin.apt:
     upgrade: full
     update_cache: yes
 
-- name: Install core development and utility tools
+- name: Install core tools
   ansible.builtin.apt:
     name:
       - build-essential
@@ -34,12 +33,11 @@
       - stow
       - ghostwriter
       - earlyoom
-      - zram-tools
       - flatpak
     state: present
     update_cache: yes
 
-- name: Install a minimal KDE desktop (for the Server ISO)
+- name: Install minimal KDE desktop
   ansible.builtin.apt:
     name:
       - kde-plasma-desktop
@@ -47,7 +45,7 @@
       - xwayland
     state: present
 
-- name: Install desktop core components (Fcitx5, CJK fonts and dependencies)
+- name: Install Fcitx5 and fonts
   ansible.builtin.apt:
     name:
       - fcitx5
@@ -59,36 +57,34 @@
       - nvidia-vaapi-driver
     state: present
 
-- name: Add the Flathub remote
+- name: Add Flathub repository
   community.general.flatpak_remote:
     name: flathub
     state: present
     flatpakrepo_url: https://dl.flathub.org/repo/flathub.flatpakrepo
     method: system
 
-- name: Install system-wide Flatpak apps
+- name: Install Flatpak apps
   community.general.flatpak:
     name: "{{ item }}"
     state: present
     method: system
   loop:
-    # The list could be read from the existing config; hardcoded for demonstration
     - org.mozilla.firefox
     - io.github.peazip.PeaZip
     - com.bilingify.readest
 
-- name: Check for the optional LAN tool package (e.g. CC-Switch)
+- name: Check for optional cc-switch.deb
   ansible.builtin.stat:
     path: "/usr/local/share/provisioner-ubuntu/config/cc-switch.deb"
   register: cc_switch_deb
 
-- name: Install LAN-specific tools (CC-Switch etc., if the package exists)
+- name: Install cc-switch package
   ansible.builtin.apt:
     deb: "/usr/local/share/provisioner-ubuntu/config/cc-switch.deb"
   when: cc_switch_deb.stat.exists
 
-
-- name: Set Kitty as the system default terminal (x-terminal-emulator)
+- name: Set Kitty as default x-terminal-emulator
   community.general.alternatives:
     name: x-terminal-emulator
     path: /usr/bin/kitty
