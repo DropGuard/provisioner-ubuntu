@@ -1,26 +1,23 @@
 ---
-# Desktop environment and input method configuration (KDE & Fcitx5)
-
-- name: Create the Fcitx5 Rime-Ice dictionary directory
+- name: Create Fcitx5 rime dir
   ansible.builtin.file:
     path: "~/.local/share/fcitx5/rime"
     state: directory
     mode: '0755'
 
-- name: Clone the Rime-Ice dictionary (depth 1 for speed)
+- name: Clone rime-ice dictionary
   ansible.builtin.git:
     repo: 'https://github.com/iDvel/rime-ice.git'
     dest: "~/.local/share/fcitx5/rime"
     depth: 1
-  # The GitHub fetch is fragile; on failure only log it, without skipping the fcitx5 defaults later in this file.
 
-- name: Create the Fcitx5 environment.d directory
+- name: Create environment.d dir
   ansible.builtin.file:
     path: "~/.config/environment.d"
     state: directory
     mode: '0755'
 
-- name: Write Fcitx5 environment variables (environment.d)
+- name: Configure Fcitx5 environment variables
   ansible.builtin.copy:
     dest: "~/.config/environment.d/fcitx5.conf"
     content: |
@@ -28,13 +25,14 @@
       SDL_IM_MODULE=fcitx5
       GLFW_IM_MODULE=ibus
     mode: '0644'
-- name: Create the Fcitx5 config directory
+
+- name: Create Fcitx5 config dir
   ansible.builtin.file:
     path: "~/.config/fcitx5"
     state: directory
     mode: '0755'
 
-- name: Write the Fcitx5 profile directly (Rime as default)
+- name: Configure Fcitx5 default profile
   ansible.builtin.copy:
     dest: "~/.config/fcitx5/profile"
     content: |
@@ -55,7 +53,7 @@
       0=Default
     mode: '0644'
 
-- name: Set default image and video apps (qimgv)
+- name: Set default image and video apps
   ansible.builtin.shell: |
     if [ "$(xdg-mime query default image/jpeg)" != "qimgv.desktop" ]; then
       xdg-mime default qimgv.desktop image/jpeg image/png image/gif image/webp image/bmp image/tiff
@@ -64,21 +62,20 @@
   register: mime_qimgv
   changed_when: "'changed' in mime_qimgv.stdout"
 
-- name: Configure Firefox env vars for NVIDIA hardware decoding (Flatpak override)
+- name: Configure Firefox Flatpak overrides
   ansible.builtin.command: flatpak override --user --env={{ item }} org.mozilla.firefox
   loop:
     - MOZ_DISABLE_RDD_SANDBOX=1
     - LIBVA_DRIVER_NAME=nvidia
-  # This may warn in a purely non-interactive environment without X11/Wayland, but the config is still written
   ignore_errors: yes
 
-- name: Ensure the Firefox Flatpak config directory exists
+- name: Ensure Firefox profile dir exists
   ansible.builtin.file:
     path: "~/.var/app/org.mozilla.firefox/config/mozilla/firefox/default"
     state: directory
     mode: '0755'
 
-- name: Pre-seed Firefox profiles.ini (declarative partial config, leaves native generation intact)
+- name: Deploy Firefox profiles.ini
   community.general.ini_file:
     path: "~/.var/app/org.mozilla.firefox/config/mozilla/firefox/profiles.ini"
     section: "{{ item.section }}"
@@ -94,7 +91,7 @@
     - { section: 'General', option: 'StartWithLastProfile', value: '1' }
     - { section: 'General', option: 'Version', value: '2' }
 
-- name: Pre-seed Firefox user.js to enable hardware decoding
+- name: Deploy Firefox user.js
   ansible.builtin.copy:
     dest: "~/.var/app/org.mozilla.firefox/config/mozilla/firefox/default/user.js"
     content: |
@@ -102,7 +99,7 @@
       user_pref("gfx.webrender.all", true);
     mode: '0644'
 
-- name: Set PeaZip as the default archive manager
+- name: Set PeaZip as default archive manager
   ansible.builtin.shell: |
     if [ "$(xdg-mime query default application/zip)" != "io.github.peazip.PeaZip.desktop" ]; then
       xdg-mime default io.github.peazip.PeaZip.desktop application/zip application/x-7z-compressed application/x-rar application/x-tar application/gzip application/x-bzip2 application/x-xz
@@ -111,7 +108,7 @@
   register: mime_peazip
   changed_when: "'changed' in mime_peazip.stdout"
 
-- name: Set Ghostwriter as the default Markdown editor
+- name: Set Ghostwriter as default markdown editor
   ansible.builtin.shell: |
     if [ "$(xdg-mime query default text/markdown)" != "org.kde.ghostwriter.desktop" ]; then
       xdg-mime default org.kde.ghostwriter.desktop text/markdown text/x-markdown
@@ -120,17 +117,16 @@
   register: mime_ghostwriter
   changed_when: "'changed' in mime_ghostwriter.stdout"
 
-
-- name: Set Kitty as the KDE Plasma default terminal
+- name: Set Kitty as default terminal in KDE
   ansible.builtin.command: kwriteconfig6 --file kdeglobals --group General --key TerminalApplication --type string "kitty"
 
-- name: Create the Haruna config directory
+- name: Create Haruna config dir
   ansible.builtin.file:
     path: "~/.config/haruna"
     state: directory
     mode: '0755'
 
-- name: Physically copy the Haruna baseline config (isolate playback history from the repo)
+- name: Deploy Haruna config
   ansible.builtin.copy:
     src: "{{ playbook_dir | dirname }}/config/haruna/"
     dest: "~/.config/haruna/"

@@ -19,11 +19,15 @@ import (
 
 // Options for building the USB.
 type Options struct {
-	ISO     string // original Ubuntu desktop ISO
-	Disk    string // block device, e.g. /dev/sdb (WILL BE WIPED)
-	Serial  string // target system disk serial (autoinstall match)
-	User    string // created user
-	Payload map[string][]byte
+	ISO       string // original Ubuntu desktop ISO
+	Disk      string // block device, e.g. /dev/sdb (WILL BE WIPED)
+	Serial    string // target system disk serial (autoinstall match)
+	User      string // created user
+	Password  string
+	Hostname  string
+	SSHKey    string
+	AptMirror string
+	Payload   map[string][]byte
 }
 
 // Build wipes and populates the USB drive.
@@ -65,12 +69,21 @@ func Build(opts Options) error {
 
 // writeSeed plants user-data + meta-data + payload + grub.cfg.
 func writeSeed(root string, opts Options) error {
-	hash, err := passwdHash()
+	if opts.Password == "" {
+		opts.Password = "1"
+	}
+	hash, err := passwdHash(opts.Password)
 	if err != nil {
 		return err
 	}
 	cfg := autoinstall.Default()
 	cfg.Identity.Username = opts.User
+	if opts.Hostname != "" {
+		cfg.Identity.Hostname = opts.Hostname
+	}
+	if opts.AptMirror != "" {
+		cfg.AptMirror = opts.AptMirror
+	}
 	cfg.Identity.PasswordHash = hash
 	cfg.DiskSerial = opts.Serial
 	ud, err := autoinstall.RenderUserData(cfg)
@@ -151,8 +164,8 @@ func copyFromFS(fsys filesystem.FileSystem, src, dst string) error {
 	return err
 }
 
-func passwdHash() (string, error) {
-	out, err := exec.Command("openssl", "passwd", "-6", "1").Output()
+func passwdHash(password string) (string, error) {
+	out, err := exec.Command("openssl", "passwd", "-6", password).Output()
 	if err != nil {
 		return "", err
 	}

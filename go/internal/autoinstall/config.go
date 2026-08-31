@@ -20,6 +20,7 @@ type Identity struct {
 	Hostname     string
 	Username     string
 	PasswordHash string // from `openssl passwd -6` (or argon2) at build time
+	SSHKey       string
 }
 
 // Config is the typed autoinstall configuration. It mirrors the fields of

@@ -13,10 +13,19 @@ import (
 )
 
 type USBConfigFile struct {
-	ISO    string `yaml:"iso"`
-	Disk   string `yaml:"disk"`
-	Serial string `yaml:"serial"`
-	Repo   string `yaml:"repo"`
+	ISO      string `yaml:"iso"`
+	Disk     string `yaml:"disk"`
+	Serial   string `yaml:"serial"`
+	Repo     string `yaml:"repo"`
+	Identity struct {
+		Username string `yaml:"username"`
+		Password string `yaml:"password"`
+		Hostname string `yaml:"hostname"`
+		SSHKey   string `yaml:"ssh_pub_key"`
+	} `yaml:"identity"`
+	Network struct {
+		AptMirror string `yaml:"apt_mirror"`
+	} `yaml:"network"`
 }
 
 func loadUSBConfig(configFile string) (USBConfigFile, error) {
@@ -49,15 +58,6 @@ func findRepoRoot() string {
 	return "."
 }
 
-func findDefaultISO() string {
-	for _, dir := range []string{".", ".."} {
-		matches, _ := filepath.Glob(filepath.Join(dir, "ubuntu-*.iso"))
-		if len(matches) > 0 {
-			return matches[0]
-		}
-	}
-	return "ubuntu-26.04-live-server-amd64.iso"
-}
 
 // usbCmd builds a bootable autoinstall USB (port of prepare-usb.sh).
 func usbCmd() *cobra.Command {
@@ -79,9 +79,10 @@ func usbCmd() *cobra.Command {
 			if iso == "" {
 				if cfg.ISO != "" {
 					iso = cfg.ISO
-				} else {
-					iso = findDefaultISO()
 				}
+			}
+			if iso == "" {
+				return fmt.Errorf("base ISO is required: specify via --iso or set 'iso' in config/provisioner.yaml")
 			}
 			if disk == "" {
 				disk = cfg.Disk
@@ -131,10 +132,15 @@ func usbCmd() *cobra.Command {
 
 			fmt.Printf("building USB on %s (target SSD serial: %s, iso: %s)...\n", disk, serial, iso)
 			return usb.Build(usb.Options{
-				ISO:     iso,
-				Disk:    disk,
-				Serial:  serial,
-				Payload: payloadMap,
+				ISO:       iso,
+				Disk:      disk,
+				Serial:    serial,
+				User:      cfg.Identity.Username,
+				Password:  cfg.Identity.Password,
+				Hostname:  cfg.Identity.Hostname,
+				SSHKey:    cfg.Identity.SSHKey,
+				AptMirror: cfg.Network.AptMirror,
+				Payload:   payloadMap,
 			})
 		},
 	}

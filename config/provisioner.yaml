@@ -1,8 +1,14 @@
-# Target SSD serial on development machine (from `lsblk -o NAME,SERIAL`)
+disk: "/dev/sdb"
 serial: "50026B727200FDDC"
-
-# Base Ubuntu live-server ISO filename or path
 iso: "ubuntu-26.04-live-server-amd64.iso"
 
-# Default target USB block device
-disk: "/dev/sdb"
+identity:
+  username: "dailyuser"
+  password: "1"
+  hostname: "ubuntu"
+  git_name: ""
+  git_email: ""
+  ssh_pub_key: ""
+
+network:
+  apt_mirror: "mirrors.aliyun.com"

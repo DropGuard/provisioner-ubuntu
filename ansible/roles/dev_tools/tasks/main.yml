@@ -1,52 +1,49 @@
 ---
-# Developer toolchain (Mise, Homebrew, etc.)
-
-- name: Install Homebrew (if not installed)
+- name: Install Homebrew
   ansible.builtin.shell: |
     NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
   args:
     creates: /home/linuxbrew/.linuxbrew/bin/brew
 
-- name: Install the Mise runtime manager
+- name: Install Mise
   ansible.builtin.shell: "curl https://mise.run | sh"
   args:
     creates: "~/.local/bin/mise"
 
-- name: Create the Mise config directory
+- name: Create Mise config dir
   ansible.builtin.file:
     path: "~/.config/mise"
     state: directory
     mode: '0755'
 
-- name: Copy the Mise config file (if present)
+- name: Deploy Mise config
   ansible.builtin.copy:
     src: "{{ playbook_dir | dirname }}/config/mise.toml"
     dest: "~/.config/mise/config.toml"
 
-- name: Activate Mise global tools (installs Node, Python, etc.)
+- name: Install Mise global tools
   ansible.builtin.shell: "~/.local/bin/mise install"
   environment:
     MISE_YES: "1"
   args:
     chdir: "~/.config/mise"
 
-- name: Generate initial Mise shims (java/mvn/node usable immediately)
+- name: Generate Mise shims
   ansible.builtin.shell: "~/.local/bin/mise reshim"
 
-
-- name: Install Claude Code (standalone, no Node dependency)
+- name: Install Claude Code
   ansible.builtin.shell: |
     curl -fsSL https://claude.ai/install.sh | bash
   args:
     creates: "~/.claude/bin/claude"
 
-- name: Create the user fonts directory
+- name: Create user fonts dir
   ansible.builtin.file:
     path: "~/.local/share/fonts"
     state: directory
     mode: '0755'
 
-- name: Download and extract JetBrainsMono Nerd Font (needed for terminal icons)
+- name: Install JetBrainsMono Nerd Font
   ansible.builtin.unarchive:
     src: "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.tar.xz"
     dest: "~/.local/share/fonts"
@@ -54,6 +51,6 @@
     creates: "~/.local/share/fonts/JetBrainsMonoNerdFont-Regular.ttf"
   register: font_install
 
-- name: Refresh the user font cache
+- name: Refresh font cache
   ansible.builtin.command: fc-cache -f
   when: font_install.changed

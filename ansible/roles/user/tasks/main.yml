@@ -1,7 +1,5 @@
 ---
-# User-level configuration (Git, dotfiles)
-
-- name: Configure the global Git default branch and rebase policy
+- name: Configure global Git defaults
   community.general.git_config:
     name: "{{ item.name }}"
     scope: global
@@ -10,19 +8,17 @@
     - { name: 'init.defaultBranch', value: 'main' }
     - { name: 'pull.rebase', value: 'false' }
 
-
-- name: Configure the Git identity (if environment variables are set)
+- name: Configure Git identity
   community.general.git_config:
     name: "{{ item.name }}"
     scope: global
-    value: "{{ lookup('env', item.env) }}"
+    value: "{{ item.value }}"
   loop:
-    - { name: 'user.name', env: 'GIT_USER_NAME' }
-    - { name: 'user.email', env: 'GIT_USER_EMAIL' }
-  when: lookup('env', item.env) != ''
+    - { name: 'user.name', value: "{{ identity.git_name | default('') }}" }
+    - { name: 'user.email', value: "{{ identity.git_email | default('') }}" }
+  when: item.value != ''
 
-
-- name: Inject global environment variables into ~/.profile (visible to GUI, desktop session and non-interactive children)
+- name: Inject PATH exports into ~/.profile
   ansible.builtin.blockinfile:
     path: "~/.profile"
     create: yes
@@ -40,7 +36,7 @@
       export PATH
       # -------------------------------------
 
-- name: Inject dev environment paths into .bashrc (Brew, Mise)
+- name: Configure ~/.bashrc environment
   ansible.builtin.blockinfile:
     path: "~/.bashrc"
     create: yes
@@ -70,9 +66,13 @@
       }
       # -------------------------------
 
-
-- name: Sync dotfiles with GNU Stow (symlink and adopt existing files)
+- name: Sync dotfiles via GNU Stow
   ansible.builtin.shell: stow --restow --adopt --target="/home/{{ target_user }}" dotfiles
   args:
     chdir: "{{ playbook_dir | dirname }}"
-  # Note: if a real file was created earlier with copy, stow reports a conflict; delete the old real file once by hand.
+
+- name: Enable systemd-tmpfiles-clean.timer
+  ansible.builtin.file:
+    src: /usr/lib/systemd/user/systemd-tmpfiles-clean.timer
+    dest: ~/.config/systemd/user/timers.target.wants/systemd-tmpfiles-clean.timer
+    state: link

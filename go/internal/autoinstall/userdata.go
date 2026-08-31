@@ -82,19 +82,32 @@ type swap struct {
 }
 
 type sshConf struct {
-	InstallServer bool `yaml:"install-server"`
-	AllowPW       bool `yaml:"allow-pw"`
+	InstallServer  bool     `yaml:"install-server"`
+	AuthorizedKeys []string `yaml:"authorized-keys,omitempty"`
+	AllowPW        bool     `yaml:"allow-pw"`
 }
 
 // RenderUserData renders the user-data file (what cloud-init's ds=nocloud
 // reads). The result always begins with EXACTLY "#cloud-config\n" — cloud-init
 // does not recognize "# cloud-config" and would silently drop the config.
 func RenderUserData(c Config) (string, error) {
+	sshConfig := sshConf{
+		InstallServer: true,
+		AllowPW:       c.SSHAllowPW,
+	}
+	if c.Identity.SSHKey != "" {
+		sshConfig.AuthorizedKeys = []string{c.Identity.SSHKey}
+	}
+
 	d := doc{
 		Apt: aptConfFor(c.AptMirror, c.AptProxy),
 		Autoinstall: autoinstall{
-			Version:  1,
-			Identity: identity{Hostname: c.Identity.Hostname, Username: c.Identity.Username, PasswordHash: c.Identity.PasswordHash},
+			Version: 1,
+			Identity: identity{
+				Hostname:     c.Identity.Hostname,
+				Username:     c.Identity.Username,
+				PasswordHash: c.Identity.PasswordHash,
+			},
 			Locale:   c.Locale,
 			Timezone: c.Timezone,
 			Keyboard: keyboard{Layout: c.Keyboard},
@@ -104,7 +117,7 @@ func RenderUserData(c Config) (string, error) {
 				Swap:   swap{Size: 0},
 			},
 			Packages:  c.Packages,
-			SSH:       sshConf{InstallServer: true, AllowPW: c.SSHAllowPW},
+			SSH:       sshConfig,
 			EarlyCmds: c.EarlyCommand,
 			LateCmds:  c.LateCommand,
 			Shutdown:  shutdownAction(c.Reboot),

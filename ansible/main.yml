@@ -1,10 +1,12 @@
 ---
-- name: Provisioning Playbook
+- name: Provision System
   hosts: localhost
   connection: local
   become: yes
+  vars_files:
+    - "../config/provisioner.yaml"
   vars:
-    target_user: "dailyuser"
+    target_user: "{{ identity.username | default('dailyuser') }}"
     proxy_env:
       http_proxy: "http://127.0.0.1:{{ mihomo_port | default('7890') }}"
       https_proxy: "http://127.0.0.1:{{ mihomo_port | default('7890') }}"
@@ -13,7 +15,7 @@
       NEEDRESTART_FRONTEND: noninteractive
 
   pre_tasks:
-    - name: Block APT service autostart (avoids kernel/systemd deadlock in headless VMs)
+    - name: Block service autostart on apt install
       ansible.builtin.copy:
         dest: /usr/sbin/policy-rc.d
         content: |
@@ -21,7 +23,7 @@
           exit 101
         mode: '0755'
     
-    - name: Pre-create the Homebrew directory to fix permissions (as root)
+    - name: Pre-create Homebrew directory
       ansible.builtin.file:
         path: /home/linuxbrew/.linuxbrew
         state: directory
@@ -37,17 +39,16 @@
     - { role: dev_tools, environment: "{{ proxy_env }}", become_user: "{{ target_user }}", tags: ['dev_tools', 'dev'] }
     - { role: user, become_user: "{{ target_user }}", tags: ['user', 'dotfiles'] }
   post_tasks:
-    - name: Unblock APT service autostart
+    - name: Unblock service autostart
       ansible.builtin.file:
         path: /usr/sbin/policy-rc.d
         state: absent
 
-
-    - name: Provisioning done, stop the background Mihomo proxy
+    - name: Stop background mihomo process
       ansible.builtin.shell: pkill -x verge-mihomo || true
       changed_when: false
 
-    - name: Handover complete, disable the first-boot service
+    - name: Disable first-boot service
       ansible.builtin.systemd:
         name: first-boot.service
         enabled: no
