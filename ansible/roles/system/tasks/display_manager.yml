@@ -1,0 +1,15 @@
+---
+- name: Create SDDM config dir
+  ansible.builtin.file:
+    path: /etc/sddm.conf.d
+    state: directory
+    mode: '0755'
+
+- name: Configure SDDM autologin
+  ansible.builtin.copy:
+    dest: /etc/sddm.conf.d/autologin.conf
+    content: |
+      [Autologin]
+      User={{ target_user }}
+      Session=plasmawayland
+    mode: '0644'

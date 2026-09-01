@@ -1,0 +1,54 @@
+---
+- name: Create Fcitx5 rime dir
+  ansible.builtin.file:
+    path: "~/.local/share/fcitx5/rime"
+    state: directory
+    mode: '0755'
+
+- name: Clone rime-ice dictionary
+  ansible.builtin.git:
+    repo: 'https://github.com/iDvel/rime-ice.git'
+    dest: "~/.local/share/fcitx5/rime"
+    depth: 1
+
+- name: Create environment.d dir
+  ansible.builtin.file:
+    path: "~/.config/environment.d"
+    state: directory
+    mode: '0755'
+
+- name: Configure Fcitx5 environment variables
+  ansible.builtin.copy:
+    dest: "~/.config/environment.d/fcitx5.conf"
+    content: |
+      XMODIFIERS=@im=fcitx5
+      SDL_IM_MODULE=fcitx5
+      GLFW_IM_MODULE=ibus
+    mode: '0644'
+
+- name: Create Fcitx5 config dir
+  ansible.builtin.file:
+    path: "~/.config/fcitx5"
+    state: directory
+    mode: '0755'
+
+- name: Configure Fcitx5 default profile
+  ansible.builtin.copy:
+    dest: "~/.config/fcitx5/profile"
+    content: |
+      [Groups/0]
+      Name=Default
+      Default Layout=keyboard-us
+      DefaultIM=rime
+
+      [Groups/0/Items/0]
+      Name=keyboard-us
+      Layout=
+
+      [Groups/0/Items/1]
+      Name=rime
+      Layout=
+
+      [GroupOrder]
+      0=Default
+    mode: '0644'

@@ -1,0 +1,16 @@
+---
+- name: Add Flathub repository
+  community.general.flatpak_remote:
+    name: flathub
+    state: present
+    flatpakrepo_url: https://dl.flathub.org/repo/flathub.flatpakrepo
+    method: system
+
+- name: Install Flatpak apps
+  community.general.flatpak:
+    name: "{{ item }}"
+    state: present
+    method: system
+  loop:
+    - org.mozilla.firefox
+    - com.bilingify.readest

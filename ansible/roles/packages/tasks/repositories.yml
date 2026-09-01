@@ -1,0 +1,12 @@
+---
+- name: Fetch Kubuntu Backports GPG key
+  ansible.builtin.get_url:
+    url: "http://keyserver.ubuntu.com/pks/lookup?op=get&search=0x7EB726D45F5037D1A642C72C17FB29293721A2CD"
+    dest: /etc/apt/keyrings/kubuntu-ppa.asc
+    mode: '0644'
+
+- name: Add Kubuntu Backports PPA
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/kubuntu-ppa.asc] http://ppa.launchpadcontent.net/kubuntu-ppa/backports/ubuntu {{ ansible_distribution_release }} main"
+    state: present
+    filename: kubuntu-ppa-backports

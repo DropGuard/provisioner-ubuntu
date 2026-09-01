@@ -1,0 +1,12 @@
+---
+- name: Create Haruna config dir
+  ansible.builtin.file:
+    path: "~/.config/haruna"
+    state: directory
+    mode: '0755'
+
+- name: Deploy Haruna config
+  ansible.builtin.copy:
+    src: "{{ playbook_dir | dirname }}/config/haruna/"
+    dest: "~/.config/haruna/"
+    mode: '0644'

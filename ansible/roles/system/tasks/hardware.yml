@@ -1,0 +1,39 @@
+---
+- name: Check for NVIDIA GPU
+  ansible.builtin.shell: lspci | grep -i nvidia
+  register: nvidia_check
+  failed_when: false
+  changed_when: false
+
+- name: Install NVIDIA drivers
+  ansible.builtin.shell: ubuntu-drivers autoinstall
+  args:
+    creates: /usr/bin/nvidia-smi
+  when: nvidia_check.rc == 0
+
+- name: Configure NVIDIA Wayland kernel parameters
+  ansible.builtin.copy:
+    dest: /etc/default/grub.d/99-nvidia-wayland.cfg
+    content: |
+      GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT nvidia_drm.modeset=1 nvidia_drm.fbdev=1"
+    mode: '0644'
+  when: nvidia_check.rc == 0
+  notify: update grub
+
+- name: Configure NVIDIA power management
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/nvidia-power-management.conf
+    content: "options nvidia NVreg_PreserveVideoMemoryAllocations=1\n"
+    mode: '0644'
+  when: nvidia_check.rc == 0
+  notify: update initramfs
+
+- name: Enable NVIDIA systemd power services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: yes
+  loop:
+    - nvidia-suspend
+    - nvidia-hibernate
+    - nvidia-resume
+  when: nvidia_check.rc == 0

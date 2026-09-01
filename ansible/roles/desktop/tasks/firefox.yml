@@ -1,0 +1,37 @@
+---
+- name: Configure Firefox Flatpak overrides
+  ansible.builtin.command: flatpak override --user --env={{ item }} org.mozilla.firefox
+  loop:
+    - MOZ_DISABLE_RDD_SANDBOX=1
+    - LIBVA_DRIVER_NAME=nvidia
+  ignore_errors: yes
+
+- name: Ensure Firefox profile dir exists
+  ansible.builtin.file:
+    path: "~/.var/app/org.mozilla.firefox/config/mozilla/firefox/default"
+    state: directory
+    mode: '0755'
+
+- name: Deploy Firefox profiles.ini
+  community.general.ini_file:
+    path: "~/.var/app/org.mozilla.firefox/config/mozilla/firefox/profiles.ini"
+    section: "{{ item.section }}"
+    option: "{{ item.option }}"
+    value: "{{ item.value }}"
+    mode: '0644'
+    create: yes
+  loop:
+    - { section: 'Profile0', option: 'Name', value: 'default' }
+    - { section: 'Profile0', option: 'IsRelative', value: '1' }
+    - { section: 'Profile0', option: 'Path', value: 'default' }
+    - { section: 'Profile0', option: 'Default', value: '1' }
+    - { section: 'General', option: 'StartWithLastProfile', value: '1' }
+    - { section: 'General', option: 'Version', value: '2' }
+
+- name: Deploy Firefox user.js
+  ansible.builtin.copy:
+    dest: "~/.var/app/org.mozilla.firefox/config/mozilla/firefox/default/user.js"
+    content: |
+      user_pref("media.ffmpeg.vaapi.enabled", true);
+      user_pref("gfx.webrender.all", true);
+    mode: '0644'

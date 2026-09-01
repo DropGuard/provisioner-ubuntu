@@ -1,0 +1,17 @@
+---
+- name: Ensure ufw installed
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+
+- name: Configure default ufw rules
+  community.general.ufw:
+    state: enabled
+    default: deny
+    direction: incoming
+
+- name: Allow rate-limited SSH
+  community.general.ufw:
+    rule: limit
+    port: '22'
+    proto: tcp

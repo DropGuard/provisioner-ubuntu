@@ -1,0 +1,50 @@
+---
+- name: Upgrade all packages
+  ansible.builtin.apt:
+    upgrade: full
+    update_cache: yes
+
+- name: Install core tools
+  ansible.builtin.apt:
+    name:
+      - build-essential
+      - curl
+      - git
+      - docker.io
+      - ripgrep
+      - eza
+      - unzip
+      - unrar
+      - htop
+      - kitty
+      - qimgv
+      - rsync
+      - stow
+      - ghostwriter
+      - earlyoom
+      - flatpak
+    state: present
+
+- name: Install minimal KDE desktop
+  ansible.builtin.apt:
+    name:
+      - kde-plasma-desktop
+      - sddm
+      - xwayland
+    state: present
+
+- name: Install Fcitx5 and fonts
+  ansible.builtin.apt:
+    name:
+      - fcitx5
+      - fcitx5-config-qt
+      - fcitx5-chinese-addons
+      - fcitx5-rime
+      - fonts-noto-cjk
+      - fonts-noto-color-emoji
+    state: present
+
+- name: Set Kitty as default x-terminal-emulator
+  community.general.alternatives:
+    name: x-terminal-emulator
+    path: /usr/bin/kitty
