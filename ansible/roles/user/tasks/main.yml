@@ -76,3 +76,7 @@
     src: /usr/lib/systemd/user/systemd-tmpfiles-clean.timer
     dest: ~/.config/systemd/user/timers.target.wants/systemd-tmpfiles-clean.timer
     state: link
+- name: Install Antigravity CLI
+  ansible.builtin.shell: curl -fsSL https://antigravity.google/cli/install.sh | bash
+  args:
+    creates: "~/.gemini/antigravity-cli/bin/agy"
