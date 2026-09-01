@@ -26,6 +26,7 @@
       - ripgrep
       - eza
       - unzip
+      - unrar
       - htop
       - kitty
       - qimgv
@@ -54,8 +55,20 @@
       - fcitx5-rime
       - fonts-noto-cjk
       - fonts-noto-color-emoji
+    state: present
+
+- name: Check for NVIDIA GPU
+  ansible.builtin.shell: lspci | grep -i nvidia
+  register: nvidia_check
+  failed_when: false
+  changed_when: false
+
+- name: Install NVIDIA hardware video acceleration
+  ansible.builtin.apt:
+    name:
       - nvidia-vaapi-driver
     state: present
+  when: nvidia_check.rc == 0
 
 - name: Add Flathub repository
   community.general.flatpak_remote:
@@ -71,17 +84,8 @@
     method: system
   loop:
     - org.mozilla.firefox
-    - io.github.peazip.PeaZip
     - com.bilingify.readest
 
-- name: Check for optional cc-switch.deb
-  ansible.builtin.stat:
-    path: "/usr/local/share/provisioner-ubuntu/config/cc-switch.deb"
-  register: cc_switch_deb
-
-- name: Install cc-switch package
-  ansible.builtin.apt:
-    deb: "/usr/local/share/provisioner-ubuntu/config/cc-switch.deb"
   when: cc_switch_deb.stat.exists
 
 - name: Set Kitty as default x-terminal-emulator

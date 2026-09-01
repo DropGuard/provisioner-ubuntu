@@ -51,6 +51,3 @@
     content: 'Defaults env_keep += "http_proxy https_proxy all_proxy"'
     mode: '0440'
 
-- name: Update apt cache
-  ansible.builtin.apt:
-    update_cache: yes

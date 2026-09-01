@@ -99,14 +99,7 @@
       user_pref("gfx.webrender.all", true);
     mode: '0644'
 
-- name: Set PeaZip as default archive manager
-  ansible.builtin.shell: |
-    if [ "$(xdg-mime query default application/zip)" != "io.github.peazip.PeaZip.desktop" ]; then
-      xdg-mime default io.github.peazip.PeaZip.desktop application/zip application/x-7z-compressed application/x-rar application/x-tar application/gzip application/x-bzip2 application/x-xz
-      echo "changed"
-    fi
-  register: mime_peazip
-  changed_when: "'changed' in mime_peazip.stdout"
+
 
 - name: Set Ghostwriter as default markdown editor
   ansible.builtin.shell: |
