@@ -4,5 +4,5 @@ __pycache__/
 go/provisioner
 
 # Secrets — never commit
-config/github_token.txt.txt
+config/github_token*
 config/proxy-subscription.txt
