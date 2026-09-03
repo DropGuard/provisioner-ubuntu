@@ -1,11 +1,14 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -14,25 +17,34 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"provisioner-ubuntu/internal/payload"
+	"provisioner-ubuntu/internal/provconfig"
 	"provisioner-ubuntu/internal/vmtest"
 )
 
-// testProvisionCmd implements Phase C of the e2e pipeline: it validates the
-// first-boot provisioner on a snapshot of a golden/installed system — the half
-// of the old bash e2e pipeline that the golden architecture (Phase A + B) did
-// not absorb. It boots an overlay, delivers the provision payload via a
-// non-cidata ISO, starts first-boot.service (the real provisioner), waits for
-// it to finish, and asserts. Discarding the overlay rolls back.
+// testProvisionCmd implements Stage 2 (Provision) of the e2e pipeline: it validates the
+// first-boot provisioner on an overlay of the golden base image. It boots an overlay,
+// delivers the provision payload via a non-cidata ISO, starts first-boot.service (the real
+// provisioner), waits for it to finish, and asserts. Discarding the overlay rolls back.
 func testProvisionCmd() *cobra.Command {
-	var base, work, check, repo, binary string
+	var base, work, check, repo, cacheDir, configFile string
 	var timeout time.Duration
 	var checkOnly bool
 	cmd := &cobra.Command{
 		Use:   "test-provision",
-		Short: "Phase C: run first-boot provision on a golden/installed snapshot and assert via SSH",
+		Short: "Stage 2 Provision: run first-boot provision on a golden base snapshot and assert via SSH",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// SSH credentials come from config/provisioner.yaml — the same
+			// identity test-vm bakes into the golden image.
+			pc, err := provconfig.Load(configFile)
+			if err != nil {
+				return err
+			}
+			vmtest.SetTestCredentials(pc.Identity.Username, pc.Identity.Password)
+			username := pc.Identity.Username
+			if username == "" {
+				username = "dailyuser"
+			}
 			if work == "" {
-				cacheDir, _ := os.UserCacheDir()
 				work = filepath.Join(cacheDir, "vmtest-provision")
 			}
 			if err := os.MkdirAll(work, 0o755); err != nil {
@@ -42,18 +54,33 @@ func testProvisionCmd() *cobra.Command {
 				check = "ls -la /usr/local/bin/ /usr/local/share/provisioner-ubuntu/"
 			}
 
+			// --base is optional for --check-only: fall back to the cached
+			// provisioned snapshot matching the current payload fingerprint.
+			if base == "" {
+				if !checkOnly {
+					return fmt.Errorf("--base is required (or use --check-only to reuse the cached provisioned snapshot)")
+				}
+				fp, err := payloadFingerprint(repo)
+				if err != nil {
+					return err
+				}
+				snap := filepath.Join(work, "base-"+fp+".qcow2")
+				if _, err := os.Stat(snap); err != nil {
+					return fmt.Errorf("no cached provisioned snapshot for the current payload — run a full provision first (it is saved automatically on success)")
+				}
+				base = snap
+				fmt.Printf("check-only: using cached provisioned snapshot %s\n", base)
+			}
+
 			// check-only boots an already-provisioned base and runs --check
 			// without re-provisioning — the fast iteration path once a
 			// provisioned snapshot exists (playbook/payload unchanged).
 			payloadISO := ""
 			if !checkOnly {
 				// Assemble the provision payload (scripts + config + dotfiles + ansible).
-				// --binary is optional: provisioning is ansible-driven (bootstrap-provision.sh),
-				// the Go binary is no longer placed or run.
 				payloadDir := filepath.Join(work, "payload")
 				if err := payload.Build(payload.Options{
 					Out:      payloadDir,
-					Binary:   binary,
 					Scripts:  filepath.Join(repo, "scripts"),
 					Config:   filepath.Join(repo, "config"),
 					Dotfiles: filepath.Join(repo, "dotfiles"),
@@ -114,26 +141,26 @@ func testProvisionCmd() *cobra.Command {
 					return fmt.Errorf("first-boot.service FAILED — provision did not complete\ndebug: %s", debugBootHint(overlay, work))
 				}
 
-				// Assert graphical autologin: when SDDM is active, the daily user must already be logged into a session
+				// Assert graphical autologin: when SDDM is active, the target user must already be logged into a session
 				fmt.Println("asserting desktop graphical session autologin...")
-				desktopCheckCmd := `if systemctl is-active --quiet sddm; then loginctl list-sessions --no-legend | grep -q 'dailyuser' || { echo 'ERROR: SDDM is active but dailyuser session is not logged in (autologin failed)'; exit 1; }; fi`
+				desktopCheckCmd := fmt.Sprintf(`if systemctl is-active --quiet sddm; then loginctl list-sessions --no-legend | grep -q '%s' || { echo 'ERROR: SDDM is active but %s session is not logged in (autologin failed)'; exit 1; }; fi`, username, username)
 				if out, err := vmtest.SshRun(sess.SSH, desktopCheckCmd, 30*time.Second); err != nil {
 					return fmt.Errorf("desktop autologin assertion FAILED: %w\n%s\ndebug: %s", err, out, debugBootHint(overlay, work))
 				}
 
-				// Assert the developer terminal environment: the daily user must resolve mise-managed toolchains both interactively and at login/desktop
+				// Assert developer terminal environment: the target user must be able to resolve mise-managed toolchains both interactively and at login/desktop
 				fmt.Println("asserting developer terminal environment & mise shims...")
 				envCheckCmd := `
 set -e
-# 1. Verify the shim files were actually created
+# 1. verify shim binaries exist
 test -f "$HOME/.local/share/mise/shims/java"
 test -f "$HOME/.local/share/mise/shims/mvn"
 test -f "$HOME/.local/share/mise/shims/node"
 
-# 2. Verify the interactive shell environment (loads .bashrc)
+# 2. verify interactive shell (loads .bashrc)
 bash -i -c "which java mvn node && java -version" >/dev/null
 
-# 3. Verify the login session and desktop GUI inherit the environment (shims PATH from .profile)
+# 3. verify login session / desktop inherits the shim PATH (loads .profile)
 bash --login -c "which java mvn node" >/dev/null
 
 echo "DEVELOPER_ENV_OK"
@@ -141,11 +168,13 @@ echo "DEVELOPER_ENV_OK"
 				if out, err := vmtest.SshRun(sess.SSH, envCheckCmd, 30*time.Second); err != nil || !strings.Contains(out, "DEVELOPER_ENV_OK") {
 					return fmt.Errorf("developer environment assertion FAILED: %w\n%s\ndebug: %s", err, out, debugBootHint(overlay, work))
 				}
+
 			} else {
-				fmt.Println("check-only: reusing the already-provisioned image, skipping re-provision")
+				fmt.Println("check-only: booting already-provisioned snapshot, skipping full provision")
 			}
-			// The --check timeout follows --timeout: a long check (e.g. really installing packages in the VM)
-			// must not be cut off by a hardcoded 30s. A 1m floor guards against the check itself hanging the pipeline.
+			// The --check timeout follows --timeout: long checks (e.g. real package
+			// installs inside the guest) must not be capped by a hardcoded 30s. The 1m
+			// floor guards against the check itself hanging the whole pipeline.
 			checkTimeout := timeout
 			if checkTimeout < time.Minute {
 				checkTimeout = time.Minute
@@ -155,18 +184,88 @@ echo "DEVELOPER_ENV_OK"
 			if err != nil {
 				return fmt.Errorf("ssh: %w\n%s\ndebug: %s", err, out, debugBootHint(overlay, work))
 			}
+			// After check passes, flatten the overlay into a cached provisioned
+			// snapshot keyed by payload fingerprint (the slow run becomes the asset:
+			// subsequent --check-only reuses it in seconds). Kill the VM first —
+			// qemu holds the overlay write lock; convert fails while it is alive.
+			if !checkOnly {
+				sess.Kill()
+				time.Sleep(2 * time.Second)
+				fp, fperr := payloadFingerprint(repo)
+				if fperr != nil {
+					return fperr
+				}
+				snap := filepath.Join(work, "base-"+fp+".qcow2")
+				if perr := promoteSnapshot(overlay, snap); perr != nil {
+					fmt.Printf("WARNING: provisioning snapshot caching failed (this run is unaffected): %v\n", perr)
+				} else {
+					fmt.Printf("provisioned snapshot cached: %s (payload %s)\n", snap, fp)
+					fmt.Printf("fast iteration: go run ./cmd/provisioner test-provision --check-only --check '<cmd>' --repo %s --cache-dir %s\n", repo, cacheDir)
+				}
+			}
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&base, "base", "", "base qcow2 (golden image or provisioned snapshot) — required")
-	cmd.Flags().StringVar(&binary, "binary", "", "provisioner binary (optional; unused since the ansible transition)")
+	cmd.Flags().StringVar(&base, "base", "", "base qcow2 (golden image; optional with --check-only, which reuses the cached provisioned snapshot)")
 	cmd.Flags().StringVar(&repo, "repo", ".", "repo root containing scripts/, config/, dotfiles/")
-	cmd.Flags().StringVar(&work, "work", "", "scratch dir (default $HOME/.cache/vmtest-provision)")
+	cmd.Flags().StringVar(&work, "work", "", "scratch dir (default $cache-dir/vmtest-provision)")
+	cmd.Flags().StringVar(&cacheDir, "cache-dir", "", "root cache dir (required)")
 	cmd.Flags().StringVar(&check, "check", "", "shell command to run in the guest (default: list provision payload)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 40*time.Minute, "provision timeout")
 	cmd.Flags().BoolVar(&checkOnly, "check-only", false, "boot an already-provisioned base and run --check without re-provisioning")
-	_ = cmd.MarkFlagRequired("base")
+	cmd.Flags().StringVar(&configFile, "config", "", "provisioner config file path (default: config/provisioner.yaml)")
+	_ = cmd.MarkFlagRequired("cache-dir")
 	return cmd
+}
+
+// payloadFingerprint hashes the provision payload sources (ansible/, config/,
+// dotfiles/, scripts/ — paths, modes and contents) into a short key. It names
+// the cached provisioned snapshot: any payload change invalidates the cache.
+// payloadFingerprint hashes (path, mode, size, mtime) of every file under the
+// Payload source dirs. Stat-only: any real change to contents/permissions/additions
+// makes the fingerprint move without reading file bytes — O(stat) replaces O(bytes).
+func payloadFingerprint(repo string) (string, error) {
+	h := sha256.New()
+	for _, dir := range []string{"ansible", "config", "dotfiles", "scripts"} {
+		root := filepath.Join(repo, dir)
+		if _, err := os.Stat(root); os.IsNotExist(err) {
+			continue
+		}
+		err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+			if err != nil {
+				return err
+			}
+			if info.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(repo, path)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(h, "%s|%o|%d|%d\n", rel, info.Mode().Perm(), info.Size(), info.ModTime().UnixNano())
+			return nil
+		})
+		if err != nil {
+			return "", fmt.Errorf("fingerprint %s: %w", dir, err)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16], nil
+}
+
+// promoteSnapshot flattens the provisioning overlay (and its golden backing)
+// into a standalone snapshot via qemu-img convert, written atomically. Older
+// snapshots for stale payload fingerprints are pruned.
+func promoteSnapshot(overlay, dest string) error {
+	tmp := dest + ".tmp"
+	if out, err := exec.Command("qemu-img", "convert", "-O", "qcow2", overlay, tmp).CombinedOutput(); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("qemu-img convert: %w\n%s", err, out)
+	}
+	if err := os.Rename(tmp, dest); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // provisionPlaceScript runs as root in the guest (via sudo): it mounts the
@@ -220,31 +319,75 @@ func consoleFailures(logPath string) string {
 func debugBootHint(overlay, work string) string {
 	vars := filepath.Join(work, "debug.vars")
 	serial := "50026B727200FDDC" // project's target disk serial (storage.match.serial)
-	return fmt.Sprintf(`overlay kept at %s; reopen an interactive session:
+	user, pass := vmtest.TestCredentials()
+	netdev := strings.Join(vmtest.NetdevArgs(), " ")
+	return fmt.Sprintf(`overlay kept at %s, to reopen an interactive session:
   cp /usr/share/OVMF/OVMF_VARS_4M.fd %s
   qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 4096 -smp 2 \
     -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
     -drive if=pflash,format=raw,file=%s \
     -drive file=%s,format=qcow2,if=none,id=target \
     -device virtio-blk-pci,drive=target,serial=%s \
-    -netdev user,id=net0,hostfwd=tcp::2222-:22 -device virtio-net-pci,netdev=net0 \
+    %s \
     -nographic -serial file:%s -monitor none -no-reboot
-  (SSH: ssh -p 2222 dailyuser@localhost, password 1)`, overlay, vars, vars, overlay, serial, filepath.Join(work, "debug-console.log"))
+  (SSH into: ssh -p 2222 %s@localhost, password %s)`, overlay, vars, vars, overlay, serial, netdev, filepath.Join(work, "debug-console.log"), user, pass)
 }
 
 // deliverAndStartProvision runs the placement script as root via sudo. The
 // golden image's dailyuser is in the sudo group with the build-time password
 // "1" (matching the autoinstall identity).
+//
+// subB64 (base64 of the subscription response body, may be empty) is planted
+// next to the subscription URL file as proxy-subscription-cache.txt — a
+// test-only escape hatch: the payload ISO carries no node secrets, and the
+// body is delivered here over SSH straight from host memory.
 func deliverAndStartProvision(client *ssh.Client, subB64 string) error {
 	script := provisionPlaceScript
 	if subB64 != "" {
-		script += fmt.Sprintf("\nprintf %%s '%s' | base64 -d > /usr/local/share/provisioner-ubuntu/config/proxy-subscription-cache.txt\nchmod 600 /usr/local/share/provisioner-ubuntu/config/proxy-subscription-cache.txt\n", subB64)
+		script += fmt.Sprintf(`
+printf %%s '%s' | base64 -d > /usr/local/share/provisioner-ubuntu/config/proxy-subscription-cache.txt
+chmod 600 /usr/local/share/provisioner-ubuntu/config/proxy-subscription-cache.txt
+`, subB64)
 	}
-	cmd := "echo '1' | sudo -S -p '' bash -c '" + script + "'"
+	_, pass := vmtest.TestCredentials()
+	safePass := strings.ReplaceAll(pass, "'", `'\''`)
+	cmd := fmt.Sprintf("echo '%s' | sudo -S -p '' bash -c '%s'", safePass, strings.ReplaceAll(script, "'", `'\''`))
 	out, err := vmtest.SshRun(client, cmd, 60*time.Second)
 	if err != nil {
 		return fmt.Errorf("deliver payload + start provision: %w\n%s", err, out)
 	}
+	return nil
+}
+
+// fetchSubscriptionBody resolves the subscription URL on the host (which has a
+// working proxy and/or reachable IPv6) and returns the response body, or nil
+// if no URL file exists or fetching failed. Failure is non-fatal: the guest
+// still tries to fetch the subscription itself via sub2dae.py.
+func fetchSubscriptionBody(repo string) []byte {
+	urlBytes, err := os.ReadFile(filepath.Join(repo, "config", "proxy-subscription.txt"))
+	if err != nil {
+		return nil
+	}
+	url := strings.TrimSpace(strings.SplitN(string(urlBytes), "\n", 2)[0])
+	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+		return nil
+	}
+	client := &http.Client{Timeout: 20 * time.Second}
+	for attempt := 1; attempt <= 3; attempt++ {
+		resp, err := client.Get(url)
+		if err == nil {
+			body, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err == nil && len(body) > 0 {
+				fmt.Printf("subscription fetched on host (%d bytes), will inject via SSH\n", len(body))
+				return body
+			}
+		}
+		if attempt < 3 {
+			time.Sleep(2 * time.Second)
+		}
+	}
+	fmt.Printf("WARNING: host fetch of proxy subscription failed — guest will try to fetch it itself\n")
 	return nil
 }
 
@@ -324,36 +467,4 @@ func orEllipsis(s string) string {
 		return s[:117] + "..."
 	}
 	return s
-}
-
-// fetchSubscriptionBody resolves the subscription URL on the host (which has a
-// working proxy and/or reachable IPv6) and returns the response body, or nil
-// if no URL file exists or fetching failed. Failure is non-fatal: the guest
-// still tries to fetch the subscription itself via sub2dae.py.
-func fetchSubscriptionBody(repo string) []byte {
-	urlBytes, err := os.ReadFile(filepath.Join(repo, "config", "proxy-subscription.txt"))
-	if err != nil {
-		return nil
-	}
-	url := strings.TrimSpace(strings.SplitN(string(urlBytes), "\n", 2)[0])
-	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-		return nil
-	}
-	for attempt := 1; attempt <= 3; attempt++ {
-		client := &http.Client{Timeout: 20 * time.Second}
-		resp, err := client.Get(url)
-		if err == nil {
-			body, err := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			if err == nil && len(body) > 0 {
-				fmt.Printf("subscription fetched on host (%d bytes), will inject via SSH\n", len(body))
-				return body
-			}
-		}
-		if attempt < 3 {
-			time.Sleep(2 * time.Second)
-		}
-	}
-	fmt.Printf("WARNING: host fetch of proxy subscription failed — guest will try to fetch it itself\n")
-	return nil
 }

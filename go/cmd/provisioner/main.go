@@ -26,7 +26,6 @@ func main() {
 	root.AddCommand(testvmCmd())
 	root.AddCommand(verifyDiskCmd())
 	root.AddCommand(testProvisionCmd())
-	root.AddCommand(testE2ECmd())
 	root.AddCommand(usbCmd())
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
