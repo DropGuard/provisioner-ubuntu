@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/base64"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,7 +93,7 @@ func testProvisionCmd() *cobra.Command {
 
 			if !checkOnly {
 				// Deliver the payload + start first-boot provisioning (root via sudo).
-				if err := deliverAndStartProvision(sess.SSH); err != nil {
+				if err := deliverAndStartProvision(sess.SSH, base64.StdEncoding.EncodeToString(fetchSubscriptionBody(repo))); err != nil {
 					return err
 				}
 
@@ -232,8 +235,12 @@ func debugBootHint(overlay, work string) string {
 // deliverAndStartProvision runs the placement script as root via sudo. The
 // golden image's dailyuser is in the sudo group with the build-time password
 // "1" (matching the autoinstall identity).
-func deliverAndStartProvision(client *ssh.Client) error {
-	cmd := "echo '1' | sudo -S -p '' bash -c '" + provisionPlaceScript + "'"
+func deliverAndStartProvision(client *ssh.Client, subB64 string) error {
+	script := provisionPlaceScript
+	if subB64 != "" {
+		script += fmt.Sprintf("\nprintf %%s '%s' | base64 -d > /usr/local/share/provisioner-ubuntu/config/proxy-subscription-cache.txt\nchmod 600 /usr/local/share/provisioner-ubuntu/config/proxy-subscription-cache.txt\n", subB64)
+	}
+	cmd := "echo '1' | sudo -S -p '' bash -c '" + script + "'"
 	out, err := vmtest.SshRun(client, cmd, 60*time.Second)
 	if err != nil {
 		return fmt.Errorf("deliver payload + start provision: %w\n%s", err, out)
@@ -317,4 +324,36 @@ func orEllipsis(s string) string {
 		return s[:117] + "..."
 	}
 	return s
+}
+
+// fetchSubscriptionBody resolves the subscription URL on the host (which has a
+// working proxy and/or reachable IPv6) and returns the response body, or nil
+// if no URL file exists or fetching failed. Failure is non-fatal: the guest
+// still tries to fetch the subscription itself via sub2dae.py.
+func fetchSubscriptionBody(repo string) []byte {
+	urlBytes, err := os.ReadFile(filepath.Join(repo, "config", "proxy-subscription.txt"))
+	if err != nil {
+		return nil
+	}
+	url := strings.TrimSpace(strings.SplitN(string(urlBytes), "\n", 2)[0])
+	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+		return nil
+	}
+	for attempt := 1; attempt <= 3; attempt++ {
+		client := &http.Client{Timeout: 20 * time.Second}
+		resp, err := client.Get(url)
+		if err == nil {
+			body, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err == nil && len(body) > 0 {
+				fmt.Printf("subscription fetched on host (%d bytes), will inject via SSH\n", len(body))
+				return body
+			}
+		}
+		if attempt < 3 {
+			time.Sleep(2 * time.Second)
+		}
+	}
+	fmt.Printf("WARNING: host fetch of proxy subscription failed — guest will try to fetch it itself\n")
+	return nil
 }
