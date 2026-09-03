@@ -1,4 +1,13 @@
 ---
+# DO NOT remove these directory tasks: /etc/systemd/journald.conf.d does not
+# exist in the golden image, and ansible copy/get_url do not auto-create the
+# destination's parent directories.
+- name: Ensure grub.d directory exists
+  ansible.builtin.file:
+    path: /etc/default/grub.d
+    state: directory
+    mode: '0755'
+
 - name: Configure zswap compression
   ansible.builtin.copy:
     dest: /etc/default/grub.d/99-zswap.cfg
@@ -18,6 +27,12 @@
     - { name: 'fs.inotify.max_user_instances', value: '8192' }
     - { name: 'fs.inotify.max_user_watches', value: '524288' }
     - { name: 'vm.swappiness', value: '10' }
+
+- name: Ensure journald.conf.d directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: '0755'
 
 - name: Limit journald log size
   ansible.builtin.copy:

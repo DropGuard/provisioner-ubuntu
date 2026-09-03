@@ -51,10 +51,6 @@
       fi
       eval "$(zoxide init bash)" 2>/dev/null || true
 
-      # >>> Proxy toggles <<<
-      alias proxy='export http_proxy="http://127.0.0.1:7890" https_proxy="http://127.0.0.1:7890" all_proxy="socks5://127.0.0.1:7890"; echo "Terminal proxy ON"'
-      alias unproxy='unset http_proxy https_proxy all_proxy; echo "Terminal proxy OFF"'
-
       # >>> yazi: cwd on exit <<<
       function y() {
       	local tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
@@ -71,12 +67,14 @@
   args:
     chdir: "{{ playbook_dir | dirname }}"
 
+- name: Ensure user timer target directory exists
+  ansible.builtin.file:
+    path: ~/.config/systemd/user/timers.target.wants
+    state: directory
+    mode: "0755"
+
 - name: Enable systemd-tmpfiles-clean.timer
   ansible.builtin.file:
     src: /usr/lib/systemd/user/systemd-tmpfiles-clean.timer
     dest: ~/.config/systemd/user/timers.target.wants/systemd-tmpfiles-clean.timer
     state: link
-- name: Install Antigravity CLI
-  ansible.builtin.shell: curl -fsSL https://antigravity.google/cli/install.sh | bash
-  args:
-    creates: "~/.gemini/antigravity-cli/bin/agy"

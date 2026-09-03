@@ -37,3 +37,10 @@
     - nvidia-hibernate
     - nvidia-resume
   when: nvidia_check.rc == 0
+
+- name: Install NVIDIA hardware video acceleration
+  ansible.builtin.apt:
+    name:
+      - nvidia-vaapi-driver
+    state: present
+  when: nvidia_check.rc == 0

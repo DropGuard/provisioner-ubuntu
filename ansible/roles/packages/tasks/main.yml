@@ -1,5 +1,4 @@
 ---
 - ansible.builtin.import_tasks: repositories.yml
 - ansible.builtin.import_tasks: core_apt.yml
-- ansible.builtin.import_tasks: hardware.yml
 - ansible.builtin.import_tasks: flatpak.yml

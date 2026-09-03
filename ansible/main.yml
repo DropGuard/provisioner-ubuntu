@@ -7,9 +7,7 @@
     - "../config/provisioner.yaml"
   vars:
     target_user: "{{ identity.username | default('dailyuser') }}"
-    proxy_env:
-      http_proxy: "http://127.0.0.1:{{ mihomo_port | default('7890') }}"
-      https_proxy: "http://127.0.0.1:{{ mihomo_port | default('7890') }}"
+    apt_env:
       DEBIAN_FRONTEND: noninteractive
       NEEDRESTART_MODE: a
       NEEDRESTART_FRONTEND: noninteractive
@@ -34,19 +32,16 @@
   roles:
     - { role: network, tags: ['network'] }
     - { role: system, tags: ['system'] }
-    - { role: packages, environment: "{{ proxy_env }}", tags: ['packages', 'pkg'] }
-    - { role: desktop, environment: "{{ proxy_env }}", become_user: "{{ target_user }}", tags: ['desktop'] }
-    - { role: dev_tools, environment: "{{ proxy_env }}", become_user: "{{ target_user }}", tags: ['dev_tools', 'dev'] }
+    - { role: packages, environment: "{{ apt_env }}", tags: ['packages', 'pkg'] }
+    - { role: desktop, become_user: "{{ target_user }}", tags: ['desktop'] }
+    - { role: dev_tools, become_user: "{{ target_user }}", tags: ['dev_tools', 'dev'] }
     - { role: user, become_user: "{{ target_user }}", tags: ['user', 'dotfiles'] }
+    - { role: handover, tags: ['handover', 'network'] }
   post_tasks:
     - name: Unblock service autostart
       ansible.builtin.file:
         path: /usr/sbin/policy-rc.d
         state: absent
-
-    - name: Stop background mihomo process
-      ansible.builtin.shell: pkill -x verge-mihomo || true
-      changed_when: false
 
     - name: Disable first-boot service
       ansible.builtin.systemd:
