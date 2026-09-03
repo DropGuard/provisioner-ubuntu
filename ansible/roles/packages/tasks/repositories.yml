@@ -1,4 +1,10 @@
 ---
+- name: Ensure /etc/apt/keyrings exists
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: '0755'
+
 - name: Fetch Kubuntu Backports GPG key
   ansible.builtin.get_url:
     url: "http://keyserver.ubuntu.com/pks/lookup?op=get&search=0x7EB726D45F5037D1A642C72C17FB29293721A2CD"
@@ -10,3 +16,15 @@
     repo: "deb [signed-by=/etc/apt/keyrings/kubuntu-ppa.asc] http://ppa.launchpadcontent.net/kubuntu-ppa/backports/ubuntu {{ ansible_distribution_release }} main"
     state: present
     filename: kubuntu-ppa-backports
+
+- name: Fetch Enpass GPG key
+  ansible.builtin.get_url:
+    url: https://apt.enpass.io/keys/enpass-linux.key
+    dest: /etc/apt/keyrings/enpass.asc
+    mode: '0644'
+
+- name: Add Enpass apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb [arch=amd64 signed-by=/etc/apt/keyrings/enpass.asc] https://apt.enpass.io/ stable main"
+    state: present
+    filename: enpass

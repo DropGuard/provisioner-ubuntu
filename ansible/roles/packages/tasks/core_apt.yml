@@ -23,6 +23,7 @@
       - ghostwriter
       - earlyoom
       - flatpak
+      - enpass
     state: present
 
 - name: Install minimal KDE desktop

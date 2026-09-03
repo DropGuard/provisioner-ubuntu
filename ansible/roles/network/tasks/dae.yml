@@ -1,0 +1,50 @@
+---
+# dae, daed and v2ray-rules-dat all come from the official daeuniverse apt
+# repository (Cloudflare Pages, verified reachable on both v4 and v6 from a bare
+# domestic network); no 20MB of deb binaries is bundled in this repo.
+# main.yml's handover role installs daed at the end of provisioning (desktop
+# GUI delivery) and depends on this repository.
+- name: Install daeuniverse apt repository
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - { src: daeuniverse-archive-goose.gpg, dest: /usr/share/keyrings/daeuniverse-archive-goose.gpg }
+    - { src: daeuniverse.sources, dest: /etc/apt/sources.list.d/daeuniverse.sources }
+
+- name: Refresh apt cache for daeuniverse repository
+  ansible.builtin.apt:
+    update_cache: yes
+
+- name: Install dae and geoip rule data
+  ansible.builtin.apt:
+    name:
+      - dae
+      - v2ray-rules-dat
+    state: present
+
+- name: Generate dae config from subscription (multi-node TCP preferred)
+  ansible.builtin.command:
+    cmd: python3 /usr/local/share/provisioner-ubuntu/ansible/roles/network/files/sub2dae.py /usr/local/share/provisioner-ubuntu/config/proxy-subscription.txt /etc/dae/config.dae
+
+- name: Validate dae config syntax
+  ansible.builtin.command:
+    cmd: dae validate -c /etc/dae/config.dae
+  changed_when: false
+
+- name: Start and enable dae service
+  ansible.builtin.systemd:
+    name: dae
+    state: started
+    enabled: yes
+
+- name: Wait for dae transparent proxy readiness
+  ansible.builtin.uri:
+    url: https://www.cloudflare.com/cdn-cgi/trace
+    status_code: 200
+    timeout: 5
+  register: proxy_ready
+  until: proxy_ready is not failed
+  retries: 15
+  delay: 1
