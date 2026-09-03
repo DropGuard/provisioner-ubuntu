@@ -105,7 +105,7 @@ func stripIntervalQuotes(s string) string {
 // editing user-data never re-extracts or re-runs xorriso; a payload-carrying
 // repack extracts the ISO fresh into the scratch tree each time (the rare,
 // legacy path).
-func RepackISO(srcISO, tree, outISO string, payload map[string][]byte) error {
+func RepackISO(cacheDir, srcISO, tree, outISO string, payload map[string][]byte) error {
 	hash, err := FileSha256(srcISO)
 	if err != nil {
 		return fmt.Errorf("hash ISO: %w", err)
@@ -113,7 +113,7 @@ func RepackISO(srcISO, tree, outISO string, payload map[string][]byte) error {
 	// A payload-free repack depends only on the ISO itself: reuse the cached
 	// output instead of extracting + repacking.
 	if len(payload) == 0 {
-		hit, err := outISOCached(hash, outISO)
+		hit, err := outISOCached(cacheDir, hash, outISO)
 		if err != nil {
 			return fmt.Errorf("repack cache: %w", err)
 		}
@@ -137,7 +137,7 @@ func RepackISO(srcISO, tree, outISO string, payload map[string][]byte) error {
 		return fmt.Errorf("repack: %w", err)
 	}
 	if len(payload) == 0 {
-		if err := cacheOutISO(hash, outISO); err != nil {
+		if err := cacheOutISO(cacheDir, hash, outISO); err != nil {
 			return fmt.Errorf("cache repacked ISO: %w", err)
 		}
 	}
@@ -167,19 +167,18 @@ func FileSha256(path string) (string, error) {
 // outISOCacheDir returns the cache dir for the payload-free repack of an ISO
 // hash. The output depends only on the ISO (grub.cfg is fixed), so config edits
 // never invalidate it — one entry per ISO version.
-func outISOCacheDir(hash string) string {
-	dir, _ := os.UserCacheDir()
-	return filepath.Join(dir, "vmtest-iso-out", hash)
+func outISOCacheDir(cacheDir, hash string) string {
+	return filepath.Join(cacheDir, "vmtest-iso-out", hash)
 }
 
 const outISOName = "autoinstall.iso"
 
 // outISOCached restores the cached payload-free repack to outISO. Returns false
 // (no error) if the cache is absent/incomplete.
-func outISOCached(hash, outISO string) (bool, error) {
-	cacheDir := outISOCacheDir(hash)
-	iso := filepath.Join(cacheDir, outISOName)
-	if _, err := os.Stat(filepath.Join(cacheDir, sentinel)); err != nil {
+func outISOCached(cacheDir, hash, outISO string) (bool, error) {
+	dir := outISOCacheDir(cacheDir, hash)
+	iso := filepath.Join(dir, outISOName)
+	if _, err := os.Stat(filepath.Join(dir, sentinel)); err != nil {
 		return false, nil
 	}
 	if _, err := os.Stat(iso); err != nil {
@@ -189,15 +188,15 @@ func outISOCached(hash, outISO string) (bool, error) {
 }
 
 // cacheOutISO stores a freshly repacked payload-free ISO keyed by ISO hash.
-func cacheOutISO(hash, outISO string) error {
-	cacheDir := outISOCacheDir(hash)
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+func cacheOutISO(cacheDir, hash, outISO string) error {
+	dir := outISOCacheDir(cacheDir, hash)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if err := linkOrCopy(outISO, filepath.Join(cacheDir, outISOName)); err != nil {
+	if err := linkOrCopy(outISO, filepath.Join(dir, outISOName)); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(cacheDir, sentinel), nil, 0o644)
+	return os.WriteFile(filepath.Join(dir, sentinel), nil, 0o644)
 }
 
 // linkOrCopy hard-links src to dst (instant CoW on the same filesystem),
@@ -320,10 +319,10 @@ func WriteSeedISO(outPath, userData, metaData string) error {
 }
 
 // WritePayloadISO builds a plain ISO carrying a payload directory's files at
-// the root. Phase C uses it to deliver the provision payload into the booted
+// the root. Stage 2 (test-provision) uses it to deliver the provision payload into the booted
 // guest: labeled non-cidata so cloud-init ignores it, and the placement script
-// mounts it by label. (The autoinstall seed.iso stays tiny; this one is ~12MB
-// because it carries the provisioner binary.)
+// mounts it by label. (The autoinstall seed.iso stays tiny; this one carries
+// the ansible playbooks, scripts, configs, and dotfiles.)
 func WritePayloadISO(outPath, label, payloadDir string) error {
 	return writeISODir(outPath, label, payloadDir)
 }

@@ -13,14 +13,15 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"provisioner-ubuntu/internal/autoinstall"
+	"provisioner-ubuntu/internal/provconfig"
 )
 
 // TestOptions configures one full VM autoinstall validation run.
 type TestOptions struct {
 	SourceISO  string        // the original Ubuntu desktop ISO
-	WorkDir    string        // scratch dir (tree, repacked ISO, console.log)
-	TargetDisk string        // qcow2 written by the installer
-	DiskSerial string        // serial matched by storage.match.serial
+	CacheDir   string        // root cache dir for golden images and repacked ISOs
+	WorkDir    string        // scratch dir (defaults to $CacheDir/vmtest-work)
+	TargetDisk string        // qcow2 written by the installer (defaults to $WorkDir/target.qcow2)
 	Timeout    time.Duration // overall qemu timeout
 	Config     autoinstall.Config
 	PayloadDir string // copied into nocloud/ (provision, first-boot.service, config/, ...)
@@ -48,19 +49,21 @@ type PreparedISO struct {
 	Seed     string // cidata seed.iso (user-data + meta-data), 2nd drive
 }
 
-// PrepareTestISO builds the repacked ISO + seed.iso (no VM run). The seed is on
+// Prepare builds the repacked ISO + seed.iso (no VM run). The seed is on
 // its own cidata disk, so user-data edits only regenerate the few-KB seed.iso —
 // never xorriso. It is also used to iterate on the repack in isolation.
-func PrepareTestISO(opts TestOptions) (*PreparedISO, error) {
+func (opts *TestOptions) Prepare() (*PreparedISO, error) {
 	if opts.SourceISO == "" {
 		return nil, fmt.Errorf("SourceISO required")
 	}
-	if opts.WorkDir == "" {
-		home, _ := os.UserHomeDir()
-		opts.WorkDir = filepath.Join(home, ".cache", "vmtest-work")
+	if opts.CacheDir == "" {
+		return nil, fmt.Errorf("CacheDir required for VM test artifacts")
 	}
-	if opts.DiskSerial == "" {
-		opts.DiskSerial = defaultDiskSerial
+	if opts.WorkDir == "" {
+		opts.WorkDir = filepath.Join(opts.CacheDir, "vmtest-work")
+	}
+	if opts.Config.DiskSerial == "" {
+		opts.Config.DiskSerial = defaultDiskSerial
 	}
 	// Password hash is build-time injected, like the bash `openssl passwd -6`.
 	if opts.Config.Identity.PasswordHash == "" {
@@ -91,7 +94,7 @@ func PrepareTestISO(opts TestOptions) (*PreparedISO, error) {
 	}
 	metaData := "# cloud-init meta-data — intentionally empty.\n"
 
-	if err := RepackISO(opts.SourceISO, tree, repacked, payload); err != nil {
+	if err := RepackISO(opts.CacheDir, opts.SourceISO, tree, repacked, payload); err != nil {
 		return nil, err
 	}
 	if err := WriteSeedISO(seedISO, userData, metaData); err != nil {
@@ -100,20 +103,23 @@ func PrepareTestISO(opts TestOptions) (*PreparedISO, error) {
 	return &PreparedISO{Repacked: repacked, Seed: seedISO}, nil
 }
 
-// RunTest builds the seed + repacked ISO, boots it in a KVM VM the way a real
+// Run builds the seed + repacked ISO, boots it in a KVM VM the way a real
 // USB boots, and waits for the install to finish (or timeout). Fully no-root:
 // ISO extraction (go-diskfs) and verification (go-qcow2reader + go-diskfs) are
 // pure Go; xorriso and qemu run as the current user.
-func RunTest(opts TestOptions) (*TestResult, error) {
+func (opts *TestOptions) Run() (*TestResult, error) {
+	prep, err := opts.Prepare()
+	if err != nil {
+		return nil, err
+	}
 	if opts.TargetDisk == "" {
 		opts.TargetDisk = filepath.Join(opts.WorkDir, "target.qcow2")
 	}
 	if opts.Timeout == 0 {
 		opts.Timeout = 40 * time.Minute
 	}
-	prep, err := PrepareTestISO(opts)
-	if err != nil {
-		return nil, err
+	if err := os.MkdirAll(opts.WorkDir, 0o755); err != nil {
+		return nil, fmt.Errorf("mkdir work: %w", err)
 	}
 	consoleLog := filepath.Join(opts.WorkDir, "console.log")
 	os.Remove(consoleLog)
@@ -124,7 +130,7 @@ func RunTest(opts TestOptions) (*TestResult, error) {
 
 	done, pid, kill, err := launchQEMU(qemuOptions{
 		cdrom: prep.Repacked, seed: prep.Seed,
-		target: opts.TargetDisk, serial: opts.DiskSerial,
+		target: opts.TargetDisk, serial: opts.Config.DiskSerial,
 		console: consoleLog,
 	})
 	if err != nil {
@@ -200,10 +206,9 @@ func launchQEMU(o qemuOptions) (waitCh <-chan error, pid int, kill func(), err e
 		"-cdrom", o.cdrom,
 		"-drive", "file=" + o.target + ",format=qcow2,if=none,id=target",
 		"-device", "virtio-blk-pci,drive=target,serial=" + o.serial,
-		"-netdev", "user,id=net0,hostfwd=tcp::2222-:22",
-		"-device", "virtio-net-pci,netdev=net0",
 		"-nographic", "-serial", "file:" + o.console, "-monitor", "none", "-no-reboot",
 	}
+	args = append(args, NetdevArgs()...)
 	if o.seed != "" {
 		// NoCloud config-drive: cloud-init in the live installer auto-detects the
 		// cidata label and reads user-data/meta-data. Read-only media, no boot
@@ -241,8 +246,8 @@ type BootSession struct {
 }
 
 // BootReady boots an existing installed system (a golden overlay) and returns
-// once the guest's sshd accepts password auth — i.e. the OS is up and Phase B
-// can run assertions over SSH. It deliberately does NOT wait for qemu to exit:
+// once the guest's sshd accepts password auth — i.e. the OS is up and ready
+// for SSH commands and provisioning. It deliberately does NOT wait for qemu to exit:
 // a booted desktop runs until killed (the install's poweroff only happens
 // during the install), so the caller drives the session and calls Kill when
 // done.
@@ -280,12 +285,11 @@ func BootReady(o BootOptions) (*BootSession, error) {
 		"-drive", "if=pflash,format=raw,file=" + ovmfVars,
 		"-drive", "file=" + o.Disk + ",format=qcow2,if=none,id=target",
 		"-device", "virtio-blk-pci,drive=target,serial=" + o.Serial,
-		"-netdev", "user,id=net0,hostfwd=tcp::2222-:22",
-		"-device", "virtio-net-pci,netdev=net0",
 		"-nographic", "-serial", "file:" + console, "-monitor", "none", "-no-reboot",
 	}
+	args = append(args, NetdevArgs()...)
 	if o.Seed != "" {
-		// Phase C payload delivery: a non-bootable, non-cidata ISO the guest
+		// Provision payload delivery: a non-bootable, non-cidata ISO the guest
 		// mounts by label. cloud-init ignores it; the placement script uses it.
 		args = append(args, "-drive", "file="+o.Seed+",media=cdrom,readonly=on")
 	}
@@ -351,14 +355,29 @@ func copyFile(src, dst string) error {
 	return err
 }
 
-// opensslPasswd returns an sha512-crypt hash for the default password "1"
-// (matching the project's VM_USER_PASSWORD default).
-func opensslPasswd() (string, error) {
-	out, err := exec.Command("openssl", "passwd", "-6", "1").Output()
+// HashPassword returns an sha512-crypt hash (as `openssl passwd -6` would
+// produce) for the given plaintext password — the format autoinstall
+// user-data expects for identity.password_hash.
+func HashPassword(password string) (string, error) {
+	out, err := exec.Command("openssl", "passwd", "-6", password).Output()
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// opensslPasswd hashes the default test password (provconfig.DefaultPassword,
+// matching config/provisioner.yaml identity.password default).
+func opensslPasswd() (string, error) {
+	return HashPassword(provconfig.DefaultPassword)
+}
+
+// NetdevArgs is the standard user-mode NIC configuration, shared by every boot
+// path AND the debug hint in cmd/provisioner — a debug session must run the
+// same network setup as the environment under test.
+func NetdevArgs() []string {
+	return []string{"-netdev", "user,id=net0,hostfwd=tcp::2222-:22",
+		"-device", "virtio-net-pci,netdev=net0"}
 }
 
 // GoldenImagePath returns the cached golden image path for a given ISO hash and
@@ -366,22 +385,21 @@ func opensslPasswd() (string, error) {
 // rebuild after changing Golden()'s base config — the golden is otherwise
 // deliberately minimal and stable, so the cache only really turns over on an
 // Ubuntu ISO version change.
-func GoldenImagePath(isoHash, version string) string {
-	dir, _ := os.UserCacheDir()
-	return filepath.Join(dir, "vmtest-golden", isoHash+"-"+version+".qcow2")
+func GoldenImagePath(cacheDir, isoHash, version string) string {
+	return filepath.Join(cacheDir, "vmtest-golden", isoHash+"-"+version+".qcow2")
 }
 
 // GoldenImageCached returns true if a cached golden image exists for the given
-// ISO hash + golden version.
-func GoldenImageCached(isoHash, version string) bool {
-	_, err := os.Stat(GoldenImagePath(isoHash, version))
+// ISO hash + golden version in the specified cacheDir.
+func GoldenImageCached(cacheDir, isoHash, version string) bool {
+	_, err := os.Stat(GoldenImagePath(cacheDir, isoHash, version))
 	return err == nil
 }
 
 // CacheGoldenImage copies src (a successfully installed qcow2) to the golden
-// cache, creating parent directories as needed.
-func CacheGoldenImage(isoHash, version, src string) error {
-	dst := GoldenImagePath(isoHash, version)
+// cache in cacheDir, creating parent directories as needed.
+func CacheGoldenImage(cacheDir, isoHash, version, src string) error {
+	dst := GoldenImagePath(cacheDir, isoHash, version)
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return fmt.Errorf("mkdir golden cache: %w", err)
 	}

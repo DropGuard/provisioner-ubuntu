@@ -6,20 +6,41 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"provisioner-ubuntu/internal/provconfig"
 )
 
-// Phase B runs assertions in the booted guest over SSH instead of the QEMU
+// Guest communication in the booted VM runs over SSH instead of the QEMU
 // guest agent: QEMU 10.x removed the guest-* commands from QMP (the agent is
 // now reachable only via its virtio-serial chardev), while the golden image
 // already installs openssh-server with allow-pw: true. SSH gives structured
 // stdout/stderr/exit-code assertions with no hand-rolled protocol.
 
-// The golden image's autoinstall identity — the build-time `openssl passwd -6 1`
-// in PrepareTestISO, exposed over the forwarded port by ssh: allow-pw: true.
-const (
-	testSSHUser     = "dailyuser"
-	testSSHPassword = "1"
+// The golden image's autoinstall identity. Defaults are the single-source
+// provconfig defaults; the test-vm/test-provision commands override them from
+// config/provisioner.yaml via SetTestCredentials so the harness can't drift
+// from the identity baked into the ISO.
+var (
+	testSSHUser     = provconfig.DefaultUsername
+	testSSHPassword = provconfig.DefaultPassword
 )
+
+// SetTestCredentials overrides the SSH identity used to reach test VMs.
+// Empty values keep the current defaults.
+func SetTestCredentials(user, password string) {
+	if user != "" {
+		testSSHUser = user
+	}
+	if password != "" {
+		testSSHPassword = password
+	}
+}
+
+// TestCredentials returns the identity in effect — for callers that must embed
+// it in guest-side commands (e.g. sudo -S).
+func TestCredentials() (user, password string) {
+	return testSSHUser, testSSHPassword
+}
 
 // sshConfig returns the client config for the throwaway test VM: password auth
 // with the golden's known password, host key verification skipped.

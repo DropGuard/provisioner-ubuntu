@@ -13,7 +13,7 @@ Zero-interaction desktop setup from bare metal, powered by **cloud-init autoinst
 | Directory / File | Responsibility |
 |---|---|
 | `go/` | Go CLI, USB generator, cloud-init YAML generator & KVM test harness |
-| `ansible/roles/` | Modular provisioning roles (`network`, `system`, `packages`, `desktop`, `dev_tools`, `user`) |
+| `ansible/roles/` | Domain-modular Ansible roles (network, system, packages, desktop, dev_tools, user, handover) |
 | `config/` | Tool & runtime configurations (`mise.toml`, `haruna/`, `proxy-subscription.txt`, `provisioner.yaml`) |
 | `dotfiles/` | User dotfiles mirrored to `$HOME` via GNU Stow (`--adopt`) |
 | `scripts/` | Bootstrap entrypoints (`bootstrap.sh`, `first-boot.service`) |
@@ -25,7 +25,6 @@ Zero-interaction desktop setup from bare metal, powered by **cloud-init autoinst
 ### 1. Customize (optional)
 
 * **Target SSD & USB configuration**: Set target disk parameters in `config/provisioner.yaml`
-* **System & desktop packages**: Edit `ansible/roles/packages/tasks/main.yml` and `dev_tools/tasks/main.yml`
 * **Language runtimes**: Edit `config/mise.toml` (Node, Python, Go, Rust, etc.)
 * **Dotfiles**: Drop your config files into `dotfiles/` (mirrors `$HOME`)
 
@@ -42,6 +41,14 @@ sudo go run ./cmd/provisioner usb --disk /dev/sdb
 
 **⚠️ `--disk` is wiped entirely. Double-check you're pointing at the USB drive.**
 
+**Proxy subscription (private, required in CN)**: `config/proxy-subscription.txt` (gitignored) holds the subscription URL. It is **required** for a complete install on a CN network — Flathub, Homebrew, Google-hosted tools and most language-runtime downloads are unreachable without the dae transparent proxy it feeds. The URL file is fetched directly at first boot, which works over IPv6 on most home networks even without an existing proxy. Only the offline fallback is optional: if the target network has neither a proxy nor working IPv6, pre-drop the subscription **body** (not the URL) next to it:
+
+```bash
+cp /path/to/subscription-body config/proxy-subscription-cache.txt   # gitignored
+```
+
+Neither file is ever committed or embedded into the payload ISO — node secrets stay on your hardware.
+
 ### 3. Install
 
 1. Insert the USB into the target machine
@@ -55,14 +62,11 @@ sudo go run ./cmd/provisioner usb --disk /dev/sdb
 No need to rebuild a USB to test Ansible or config changes (run inside `go/` directory):
 
 ```bash
-# Phase A: full install test (~40 min), produces a golden image
-go run ./cmd/provisioner test-vm --iso ubuntu-26.04-live-server-amd64.iso --golden
+# Stage 1: bake a minimal golden base image (~6 min, cached)
+go run ./cmd/provisioner test-vm --iso /path/to/ubuntu-26.04-live-server-amd64.iso --cache-dir /path/to/cache --golden
 
-# Phase B: quick assertions against the golden image (did autoinstall succeed?)
-go run ./cmd/provisioner test-e2e --iso ubuntu-26.04-live-server-amd64.iso
-
-# Phase C: run Ansible provisioning against the golden image + assert KDE/SDDM session
-go run ./cmd/provisioner test-provision --base /path/to/golden.qcow2 --repo ..
+# Stage 2: run Ansible provisioning on a golden overlay + assert system status
+go run ./cmd/provisioner test-provision --base /path/to/golden.qcow2 --cache-dir /path/to/cache --repo ..
 ```
 
 ---

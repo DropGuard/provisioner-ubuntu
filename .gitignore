@@ -6,3 +6,4 @@ go/provisioner
 # Secrets — never commit
 config/github_token*
 config/proxy-subscription.txt
+config/proxy-subscription-cache.txt

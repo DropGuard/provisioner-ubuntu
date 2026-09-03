@@ -6,48 +6,11 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
-	"gopkg.in/yaml.v3"
 
 	"provisioner-ubuntu/internal/payload"
+	"provisioner-ubuntu/internal/provconfig"
 	"provisioner-ubuntu/internal/usb"
 )
-
-type USBConfigFile struct {
-	ISO      string `yaml:"iso"`
-	Disk     string `yaml:"disk"`
-	Serial   string `yaml:"serial"`
-	Repo     string `yaml:"repo"`
-	Identity struct {
-		Username string `yaml:"username"`
-		Password string `yaml:"password"`
-		Hostname string `yaml:"hostname"`
-		SSHKey   string `yaml:"ssh_pub_key"`
-	} `yaml:"identity"`
-	Network struct {
-		AptMirror string `yaml:"apt_mirror"`
-	} `yaml:"network"`
-}
-
-func loadUSBConfig(configFile string) (USBConfigFile, error) {
-	var cfg USBConfigFile
-	candidates := []string{
-		configFile,
-		"config/provisioner.yaml",
-		"../config/provisioner.yaml",
-		"provisioner.yaml",
-		"../provisioner.yaml",
-	}
-	for _, p := range candidates {
-		if p == "" {
-			continue
-		}
-		if data, err := os.ReadFile(p); err == nil {
-			_ = yaml.Unmarshal(data, &cfg)
-			return cfg, nil
-		}
-	}
-	return cfg, nil
-}
 
 func findRepoRoot() string {
 	for _, dir := range []string{".", "..", "../.."} {
@@ -58,7 +21,6 @@ func findRepoRoot() string {
 	return "."
 }
 
-
 // usbCmd builds a bootable autoinstall USB (port of prepare-usb.sh).
 func usbCmd() *cobra.Command {
 	var iso, disk, serial, payloadDir, repo, configFile string
@@ -66,7 +28,10 @@ func usbCmd() *cobra.Command {
 		Use:   "usb",
 		Short: "Build a bootable autoinstall USB (needs root — WIPES the disk)",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _ := loadUSBConfig(configFile)
+			cfg, err := provconfig.Load(configFile)
+			if err != nil {
+				return err
+			}
 
 			// Resolve parameters: CLI Flag > Config File > Smart Default
 			if serial == "" {

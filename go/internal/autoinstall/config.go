@@ -11,6 +11,7 @@ package autoinstall
 
 import (
 	"fmt"
+	"strings"
 
 	"provisioner-ubuntu/internal/paths"
 )
@@ -38,6 +39,21 @@ type Config struct {
 	EarlyCommand []string // run in the live session BEFORE the install starts
 	LateCommand  []string // run chrooted to /target during the install
 	Reboot       bool     // shutdown action after install
+}
+
+// SetUsername retargets the installed user, keeping late-commands rendered
+// with the previous name (the sddm autologin heredoc) consistent.
+func (c *Config) SetUsername(u string) {
+	if u == "" || u == c.Identity.Username {
+		return
+	}
+	old := c.Identity.Username
+	c.Identity.Username = u
+	for i, cmd := range c.LateCommand {
+		if strings.Contains(cmd, old) {
+			c.LateCommand[i] = strings.ReplaceAll(cmd, old, u)
+		}
+	}
 }
 
 // Default returns a Config matching the project's current autoinstall.yaml,
@@ -100,13 +116,13 @@ func Default() Config {
 // cache was built under the dropguard name and is not SSH-reachable as dailyuser.
 const GoldenVersion = "v3"
 
-// Golden returns the minimal config for building the cached golden image
-// (Phase A of the e2e pipeline). The image is the smallest thing Phase B
+// Golden returns the minimal config for building the cached golden base image
+// (Stage 1 of the e2e pipeline). The image is the smallest clean base Stage 2
 // needs: a user to SSH into, openssh-server for the SSH channel, and
 // qemu-guest-agent for future QEMU-level control. No snaps, no provision
 // payload, no locale/timezone late-commands — the installer's default base is
-// fine for a test image. The install finishes in ~10 minutes instead of 40.
-// Phase B provisions on overlays of this image via SSH.
+// fine for a test image. The install finishes in ~6 minutes instead of 40.
+// Stage 2 (test-provision) provisions on overlays of this image via SSH.
 func Golden() Config {
 	return Config{
 		Identity: Identity{
@@ -118,7 +134,7 @@ func Golden() Config {
 		Keyboard:   "us",
 		DiskSerial: "50026B727200FDDC",
 		Packages: []string{
-			"openssh-server", // SSH channel for Phase B assertions
+			"openssh-server", // SSH channel for test-provision and remote control
 			"qemu-guest-agent",
 		},
 		AptMirror:  "mirrors.ustc.edu.cn",

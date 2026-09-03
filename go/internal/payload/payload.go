@@ -80,6 +80,10 @@ func Build(o Options) error {
 		if err := copyTree(o.Config, filepath.Join(o.Out, "config")); err != nil {
 			return fmt.Errorf("config: %w", err)
 		}
+		// NOTE: the subscription body (proxy-subscription-cache.txt) deliberately
+		// never enters the payload — it contains node secrets and the ISO/USB may
+		// leave your hardware. The test path injects it via SSH (see testprovision.go);
+		// real installs rely on the guest fetching the URL directly.
 	}
 	if o.Dotfiles != "" {
 		if err := copyTree(o.Dotfiles, filepath.Join(o.Out, "dotfiles")); err != nil {
