@@ -31,16 +31,6 @@
 - name: Generate Mise shims
   ansible.builtin.shell: "~/.local/bin/mise reshim"
 
-- name: Install Claude Code
-  ansible.builtin.shell: |
-    curl -fsSL https://claude.ai/install.sh | bash
-  args:
-    creates: "~/.claude/bin/claude"
-
-- name: Install Antigravity CLI
-  ansible.builtin.shell: curl -fsSL https://antigravity.google/cli/install.sh | bash
-  args:
-    creates: "~/.gemini/antigravity-cli/bin/agy"
 
 - name: Create user fonts dir
   ansible.builtin.file:

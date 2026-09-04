@@ -41,8 +41,6 @@
       loop:
         - "/home/linuxbrew/.linuxbrew/bin/brew"
         - "/home/{{ target_user }}/.local/bin/mise"
-        - "/home/{{ target_user }}/.claude/bin/claude"
-        - "/home/{{ target_user }}/.gemini/antigravity-cli/bin/agy"
         - "/home/{{ target_user }}/.local/share/fonts/JetBrainsMonoNerdFont-Regular.ttf"
       register: devtools_stat
       failed_when: not devtools_stat.stat.exists
