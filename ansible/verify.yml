@@ -12,7 +12,7 @@
         that:
           - identity is defined
           - identity.username is defined
-        fail_msg: "identity.username is required in provisioner.yaml"
+        fail_msg: "Schema Error: The key identity.username was deleted from provisioner.yaml."
 
     - name: Assert dae service is stopped
       ansible.builtin.systemd:

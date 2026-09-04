@@ -22,7 +22,7 @@
           - identity.git_email is defined
           - network is defined
           - network.apt_mirror is defined
-        fail_msg: "Required configuration keys are missing from provisioner.yaml!"
+        fail_msg: "Schema Error: A required configuration key was deleted from provisioner.yaml. (Note: You can leave optional values as empty strings \"\", but you MUST NOT delete the key itself from the file. Please compare your file with the original template.)"
 
     - name: Block service autostart on apt install
       ansible.builtin.copy:
