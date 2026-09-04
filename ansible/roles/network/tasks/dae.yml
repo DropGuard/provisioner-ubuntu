@@ -25,11 +25,11 @@
     state: present
 
 - name: Generate dae config from subscription (multi-node TCP preferred)
-  ansible.builtin.command:
-    cmd: python3 /usr/local/share/provisioner-ubuntu/ansible/roles/network/files/sub2dae.py /usr/local/share/provisioner-ubuntu/config/proxy-subscription.txt /etc/dae/config.dae
+  ansible.builtin.shell:
+    cmd: python3 /usr/local/share/provisioner-ubuntu/ansible/roles/network/files/sub2dae.py --url "$(cat /usr/local/share/provisioner-ubuntu/config/proxy-subscription.txt)" --cache /usr/local/share/provisioner-ubuntu/config/proxy-subscription-cache.txt --out /etc/dae/config.dae
 
 - name: Validate dae config syntax
-  ansible.builtin.command:
+  ansible.builtin.shell:
     cmd: dae validate -c /etc/dae/config.dae
   changed_when: false
 
