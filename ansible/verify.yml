@@ -1,0 +1,58 @@
+---
+- name: Verify Provisioning Outcome
+  hosts: localhost
+  connection: local
+  vars_files:
+    - "../config/provisioner.yaml"
+  vars:
+    target_user: "{{ identity.username | default('dailyuser') }}"
+  tasks:
+    - name: Assert dae service is stopped
+      ansible.builtin.systemd:
+        name: dae
+      register: dae_status
+    
+    - name: Verify dae is not active
+      ansible.builtin.assert:
+        that:
+          - dae_status.status.ActiveState == "inactive" or dae_status.status.ActiveState == "failed"
+        fail_msg: "dae service is still active, it should have been stopped during handover"
+        success_msg: "dae service is properly stopped"
+
+    - name: Verify clash-verge is installed
+      ansible.builtin.command: dpkg -s clash-verge
+      register: clash_status
+      changed_when: false
+      failed_when: clash_status.rc != 0
+
+    - name: Verify essential commands are available
+      ansible.builtin.shell: command -v {{ item }}
+      loop:
+        - docker
+        - eza
+        - rg
+      register: cmd_status
+      changed_when: false
+      failed_when: cmd_status.rc != 0
+
+    - name: Verify non-APT developer tools (The Wild West installs)
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "/home/linuxbrew/.linuxbrew/bin/brew"
+        - "/home/{{ target_user }}/.local/bin/mise"
+        - "/home/{{ target_user }}/.claude/bin/claude"
+        - "/home/{{ target_user }}/.gemini/antigravity-cli/bin/agy"
+        - "/home/{{ target_user }}/.local/share/fonts/JetBrainsMonoNerdFont-Regular.ttf"
+      register: devtools_stat
+      failed_when: not devtools_stat.stat.exists
+
+    - name: Verify Flatpak subsystem
+      ansible.builtin.command: flatpak list
+      register: flatpak_out
+      changed_when: false
+      failed_when: "'Readest' not in flatpak_out.stdout"
+
+    - name: Print success message
+      ansible.builtin.debug:
+        msg: "✅ All E2E validations passed! Provision Pass!"

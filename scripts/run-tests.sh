@@ -47,10 +47,13 @@ if [ -z "$GOLDEN_BASE" ]; then
     exit 1
 fi
 
+# We use an Ansible playbook for elegant, structured E2E validation.
+CHECK_CMD="ansible-playbook -i localhost, -c local /usr/local/share/provisioner-ubuntu/ansible/verify.yml"
+
 go run ./cmd/provisioner test-provision \
     --base "$GOLDEN_BASE" \
     --cache-dir "$CACHE_DIR" \
     --repo ".." \
-    --check "! systemctl is-active --quiet dae && systemctl is-enabled --quiet daed && docker --version && eza --version && rg --version && echo '✅ dae->daed handoff complete and Provision Pass!'"
+    --check "$CHECK_CMD"
 
 echo -e "\n✅ All test stages completed!"
