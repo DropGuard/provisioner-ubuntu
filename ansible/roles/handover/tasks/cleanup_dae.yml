@@ -1,0 +1,28 @@
+---
+- name: Stop dae install proxy
+  ansible.builtin.systemd:
+    name: dae
+    state: stopped
+    enabled: no
+  ignore_errors: yes
+
+- name: Purge dae and daed packages
+  ansible.builtin.apt:
+    name:
+      - dae
+      - daed
+    state: absent
+    purge: yes
+
+- name: Remove daeuniverse apt repository and key
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /usr/share/keyrings/daeuniverse-archive-goose.gpg
+    - /etc/apt/sources.list.d/daeuniverse.sources
+
+- name: Refresh apt cache after removing repo
+  ansible.builtin.apt:
+    update_cache: yes
+  ignore_errors: yes

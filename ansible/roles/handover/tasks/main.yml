@@ -1,23 +1,5 @@
 ---
-# dae->daed lifecycle handoff. dae is a headless transparent proxy used only
-# during provisioning (apt/flatpak/brew downloads). After all roles finish it
-# stops and desktop delivery switches to daed (Web UI management).
-# Depends on the daeuniverse apt repository installed by network/dae.yml.
-# policy-rc.d is still blocking at this point, so the apt install keeps daed
-# inactive; the explicit `enable` task below makes the behaviour deterministic
-# instead of relying on the package's postinst to start it.
-- name: Install daed for desktop delivery
-  ansible.builtin.apt:
-    name: daed
-    state: present
+# Handover lifecycle: transition from provisioning environment to user desktop delivery.
 
-- name: Stop dae install proxy
-  ansible.builtin.systemd:
-    name: dae
-    state: stopped
-    enabled: no
-
-- name: Enable daed service for desktop
-  ansible.builtin.systemd:
-    name: daed
-    enabled: yes
+- ansible.builtin.import_tasks: install_clash.yml
+- ansible.builtin.import_tasks: cleanup_dae.yml

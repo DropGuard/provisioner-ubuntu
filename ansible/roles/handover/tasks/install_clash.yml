@@ -1,0 +1,21 @@
+---
+- name: Determine Clash Verge Rev download URL
+  ansible.builtin.set_fact:
+    clash_deb_url_github: "https://github.com/clash-verge-rev/clash-verge-rev/releases/download/v2.5.2/Clash.Verge_2.5.2_amd64.deb"
+    clash_deb_dest: "/tmp/clash-verge.deb"
+
+- name: Download Clash Verge Rev from GitHub (via dae proxy)
+  ansible.builtin.get_url:
+    url: "{{ clash_deb_url_github }}"
+    dest: "{{ clash_deb_dest }}"
+    timeout: 120
+
+- name: Install Clash Verge Rev package
+  ansible.builtin.apt:
+    deb: "{{ clash_deb_dest }}"
+    state: present
+
+- name: Clean up downloaded deb
+  ansible.builtin.file:
+    path: "{{ clash_deb_dest }}"
+    state: absent
