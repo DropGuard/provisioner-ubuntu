@@ -6,13 +6,24 @@
   vars_files:
     - "../config/provisioner.yaml"
   vars:
-    target_user: "{{ identity.username | default('dailyuser') }}"
+    target_user: "{{ identity.username }}"
     apt_env:
       DEBIAN_FRONTEND: noninteractive
       NEEDRESTART_MODE: a
       NEEDRESTART_FRONTEND: noninteractive
 
   pre_tasks:
+    - name: Validate provisioner configuration schema
+      ansible.builtin.assert:
+        that:
+          - identity is defined
+          - identity.username is defined
+          - identity.git_name is defined
+          - identity.git_email is defined
+          - network is defined
+          - network.apt_mirror is defined
+        fail_msg: "Required configuration keys are missing from provisioner.yaml!"
+
     - name: Block service autostart on apt install
       ansible.builtin.copy:
         dest: /usr/sbin/policy-rc.d

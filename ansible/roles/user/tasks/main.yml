@@ -14,8 +14,8 @@
     scope: global
     value: "{{ item.value }}"
   loop:
-    - { name: 'user.name', value: "{{ identity.git_name | default('') }}" }
-    - { name: 'user.email', value: "{{ identity.git_email | default('') }}" }
+    - { name: 'user.name', value: "{{ identity.git_name }}" }
+    - { name: 'user.email', value: "{{ identity.git_email }}" }
   when: item.value != ''
 
 - name: Inject PATH exports into ~/.profile

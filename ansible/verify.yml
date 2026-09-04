@@ -5,8 +5,15 @@
   vars_files:
     - "../config/provisioner.yaml"
   vars:
-    target_user: "{{ identity.username | default('dailyuser') }}"
+    target_user: "{{ identity.username }}"
   tasks:
+    - name: Validate verify configuration
+      ansible.builtin.assert:
+        that:
+          - identity is defined
+          - identity.username is defined
+        fail_msg: "identity.username is required in provisioner.yaml"
+
     - name: Assert dae service is stopped
       ansible.builtin.systemd:
         name: dae
