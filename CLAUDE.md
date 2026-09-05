@@ -69,6 +69,7 @@ The seed payload (what lands in the ISO's `/nocloud/` or the USB's `/nocloud/`) 
 
 ## Key Design Decisions
 
+- **Env layers require a demonstrated consumer, not just a working mechanism** — the env contract is two layers: `.bashrc` (`mise activate`, interactive shells) and `.profile` (shims PATH, login + desktop session). Locally-launched agents (editor terminals, AI CLIs) inherit the session PATH, so no non-interactive mechanism (`BASH_ENV` etc.) is provisioned; add one only after verifying on the machine that a real consumer exists.
 - **Disk matching by serial** — autoinstall `match.serial` targets the exact system SSD; no match = installer halts, never touches the wrong disk.
 - **Ansible modular roles** — post-install state managed declaratively with tags support (`pkg`, `desktop`, `dev`, `dotfiles`).
 - **GNU Stow with `--adopt`** — seamlessly manages dotfile symlinks while resolving skel collisions.

@@ -45,6 +45,16 @@
       register: devtools_stat
       failed_when: not devtools_stat.stat.exists
 
+    - name: Verify interactive shell resolves mise tools
+      ansible.builtin.shell: bash -i -c 'command -v java node go'
+      register: shell_interactive
+      changed_when: false
+
+    - name: Verify login shell resolves and executes mise tools
+      ansible.builtin.shell: bash -lc 'java -version && node -v && go version'
+      register: shell_login
+      changed_when: false
+
     - name: Verify Flatpak subsystem
       ansible.builtin.command: flatpak list
       register: flatpak_out
