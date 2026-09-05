@@ -5,14 +5,8 @@
   vars_files:
     - "../config/provisioner.yaml"
   vars:
-    base_identity:
-      username: "dailyuser"
     target_user: "{{ identity.username }}"
   tasks:
-    - name: Ensure null-safety for verify configuration
-      ansible.builtin.set_fact:
-        identity: "{{ base_identity | combine(identity | default({}), recursive=True) }}"
-
     - name: Assert dae service is stopped
       ansible.builtin.systemd:
         name: dae

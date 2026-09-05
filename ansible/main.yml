@@ -6,15 +6,6 @@
   vars_files:
     - "../config/provisioner.yaml"
   vars:
-    base_identity:
-      username: "dailyuser"
-      password: "1"
-      hostname: "ubuntu"
-      git_name: ""
-      git_email: ""
-      ssh_pub_key: ""
-    base_network:
-      apt_mirror: "mirrors.aliyun.com"
     target_user: "{{ identity.username }}"
     apt_env:
       DEBIAN_FRONTEND: noninteractive
@@ -22,11 +13,6 @@
       NEEDRESTART_FRONTEND: noninteractive
 
   pre_tasks:
-    - name: Ensure null-safety for user configuration (Deep Merge)
-      ansible.builtin.set_fact:
-        identity: "{{ base_identity | combine(identity | default({}), recursive=True) }}"
-        network: "{{ base_network | combine(network | default({}), recursive=True) }}"
-
     - name: Block service autostart on apt install
       ansible.builtin.copy:
         dest: /usr/sbin/policy-rc.d
