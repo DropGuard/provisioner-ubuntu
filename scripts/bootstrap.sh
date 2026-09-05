@@ -8,10 +8,20 @@ until ping -c 1 -W 1 1.1.1.1 >/dev/null 2>&1; do
   sleep 1
 done
 
-log "Network up. Switching apt sources to Aliyun..."
-sed -i 's/cn\.archive\.ubuntu\.com/mirrors.aliyun.com/g' /etc/apt/sources.list.d/ubuntu.sources
-sed -i 's/archive\.ubuntu\.com/mirrors.aliyun.com/g' /etc/apt/sources.list.d/ubuntu.sources
-sed -i 's/security\.ubuntu\.com/mirrors.aliyun.com/g' /etc/apt/sources.list.d/ubuntu.sources
+log "Network up. Switching apt sources to configured mirror..."
+# The mirror's single source of truth is network.apt_mirror in the payload's
+# provisioner.yaml; mirrors.yml re-applies the same value once Ansible is up.
+# Nothing else may hardcode it — bootstrap runs before Ansible exists, so it
+# reads the value directly instead.
+PAYLOAD_CONFIG="/usr/local/share/provisioner-ubuntu/config/provisioner.yaml"
+MIRROR="$(sed -n 's/^[[:space:]]*apt_mirror:[[:space:]]*"\?\([^"[:space:]]*\)"\?.*/\1/p' \
+  "$PAYLOAD_CONFIG" 2>/dev/null | head -n1 || true)"
+if [ -z "$MIRROR" ]; then
+  echo "FATAL: apt_mirror not found or empty in $PAYLOAD_CONFIG — fix the config instead of guessing a mirror." >&2
+  exit 1
+fi
+sed -i "s/cn\.archive\.ubuntu\.com\|archive\.ubuntu\.com\|security\.ubuntu\.com/${MIRROR}/g" \
+  /etc/apt/sources.list.d/ubuntu.sources
 
 log "Updating apt index and installing Ansible..."
 export DEBIAN_FRONTEND=noninteractive
