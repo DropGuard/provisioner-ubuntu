@@ -1,6 +1,6 @@
 [Unit]
 Description=First-boot provisioning
-After=network-online.target gdm.service
+After=network-online.target
 Wants=network-online.target
 Before=systemd-user-sessions.service
 
