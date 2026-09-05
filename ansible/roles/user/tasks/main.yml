@@ -49,7 +49,6 @@
       if [ -f ~/.local/bin/mise ]; then
         eval "$(~/.local/bin/mise activate bash)"
       fi
-      eval "$(zoxide init bash)" 2>/dev/null || true
 
       # >>> yazi: cwd on exit <<<
       function y() {
