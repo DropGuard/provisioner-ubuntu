@@ -4,7 +4,6 @@
   loop:
     - MOZ_DISABLE_RDD_SANDBOX=1
     - LIBVA_DRIVER_NAME=nvidia
-  ignore_errors: yes
 
 - name: Ensure Firefox profile dir exists
   ansible.builtin.file:

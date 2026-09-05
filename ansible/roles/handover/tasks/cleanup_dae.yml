@@ -4,7 +4,6 @@
     name: dae
     state: stopped
     enabled: no
-  ignore_errors: yes
 
 - name: Purge dae and daed packages
   ansible.builtin.apt:
@@ -25,4 +24,3 @@
 - name: Refresh apt cache after removing repo
   ansible.builtin.apt:
     update_cache: yes
-  ignore_errors: yes
