@@ -1,6 +1,8 @@
 [Added Associations]
 image/jpeg=qimgv.desktop;
 
+x-scheme-handler/clash=clash-verge.desktop;
+x-scheme-handler/clash-verge=clash-verge.desktop;
 [Default Applications]
 image/jpeg=qimgv.desktop
 video/mp4=org.kde.haruna.desktop
@@ -28,3 +30,5 @@ application/x-xz=io.github.peazip.PeaZip.desktop
 text/markdown=org.kde.ghostwriter.desktop
 text/x-markdown=org.kde.ghostwriter.desktop
 x-scheme-handler/zcode=zcode.desktop
+x-scheme-handler/clash=clash-verge.desktop;
+x-scheme-handler/clash-verge=clash-verge.desktop;
