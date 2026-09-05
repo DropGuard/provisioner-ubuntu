@@ -1,6 +1,6 @@
 ---
 - ansible.builtin.import_tasks: security.yml
-- ansible.builtin.import_tasks: auth.yml
+- ansible.builtin.import_tasks: docker.yml
 - ansible.builtin.import_tasks: hardware.yml
 - ansible.builtin.import_tasks: kernel_tuning.yml
 - ansible.builtin.import_tasks: display_manager.yml
