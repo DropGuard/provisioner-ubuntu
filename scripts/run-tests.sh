@@ -3,7 +3,7 @@ set -eou pipefail
 
 # Default to the Server ISO; override via env vars
 ISO_PATH="${ISO_PATH:-/mnt/ssd1t/ubuntu-26.04-live-server-amd64.iso}"
-CACHE_DIR="${XDG_CACHE_HOME:-/mnt/ssd1t/vmtest}"
+CACHE_DIR="${CACHE_DIR:-/mnt/ssd1t/vmtest}"
 WORK_DIR="${WORK_DIR:-/mnt/ssd1t/vmtest-work}"
 HOST_PROXY_TEST="http://127.0.0.1:3142"
 VM_APT_PROXY="http://10.0.2.2:3142"
