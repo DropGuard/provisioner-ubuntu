@@ -8,6 +8,13 @@ WORK_DIR="${WORK_DIR:-/mnt/ssd1t/vmtest-work}"
 HOST_PROXY_TEST="http://127.0.0.1:3142"
 VM_APT_PROXY="http://10.0.2.2:3142"
 
+# All stages share one cache/scratch root; concurrent runs would tear each
+# other's overlays and cache entries. Hold the lock for the whole run —
+# the kernel releases it even if the script is killed.
+mkdir -p "$CACHE_DIR"
+exec 9>"$CACHE_DIR/.lock"
+flock -n 9 || { echo "❌ Error: another test run is already active (lock: $CACHE_DIR/.lock)"; exit 1; }
+
 echo "=================================================="
 echo "🚀 Automated end-to-end test pipeline"
 echo "ISO image: $ISO_PATH"
