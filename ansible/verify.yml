@@ -40,6 +40,7 @@
         path: "{{ item }}"
       loop:
         - "/home/linuxbrew/.linuxbrew/bin/brew"
+        - "/home/linuxbrew/.linuxbrew/bin/yazi"
         - "/home/{{ target_user }}/.local/bin/mise"
         - "/home/{{ target_user }}/.local/share/fonts/JetBrainsMonoNerdFont-Regular.ttf"
       register: devtools_stat
@@ -60,6 +61,7 @@
       register: flatpak_out
       changed_when: false
       failed_when: "'Readest' not in flatpak_out.stdout"
+
 
     - name: Print success message
       ansible.builtin.debug:

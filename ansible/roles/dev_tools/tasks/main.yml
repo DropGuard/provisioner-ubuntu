@@ -5,6 +5,11 @@
   args:
     creates: /home/linuxbrew/.linuxbrew/bin/brew
 
+- name: Install yazi via Homebrew
+  ansible.builtin.shell: /home/linuxbrew/.linuxbrew/bin/brew install yazi
+  args:
+    creates: /home/linuxbrew/.linuxbrew/bin/yazi
+
 - name: Install Mise
   ansible.builtin.shell: "curl https://mise.run | sh"
   args:
@@ -49,3 +54,4 @@
 - name: Refresh font cache
   ansible.builtin.command: fc-cache -f
   when: font_install.changed
+
