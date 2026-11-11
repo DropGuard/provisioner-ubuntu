@@ -44,3 +44,8 @@
       - nvidia-vaapi-driver
     state: present
   when: nvidia_check.rc == 0
+
+- name: Install SMART monitoring tools
+  ansible.builtin.apt:
+    name: smartmontools
+    state: present
