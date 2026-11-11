@@ -3,3 +3,4 @@
 - ansible.builtin.import_tasks: default_apps.yml
 - ansible.builtin.import_tasks: firefox.yml
 - ansible.builtin.import_tasks: app_configs.yml
+- ansible.builtin.import_tasks: bottles.yml

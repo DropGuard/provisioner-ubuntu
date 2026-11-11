@@ -6,6 +6,20 @@
     flatpakrepo_url: https://dl.flathub.org/repo/flathub.flatpakrepo
     method: system
 
+- name: Enable CJK languages for Flatpak
+  community.general.ini_file:
+    path: /var/lib/flatpak/repo/config
+    section: core
+    option: xa.extra-languages
+    value: "zh;ja"
+    mode: '0644'
+  register: flatpak_lang_config
+
+- name: Update Flatpak to fetch language packs
+  ansible.builtin.command: flatpak update -y
+  when: flatpak_lang_config.changed
+
+
 - name: Install Flatpak apps
   community.general.flatpak:
     name: "{{ item }}"
@@ -14,3 +28,4 @@
   loop:
     - org.mozilla.firefox
     - com.bilingify.readest
+    - com.usebottles.bottles

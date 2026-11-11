@@ -1,0 +1,30 @@
+---
+- name: Ensure Bottles is initialized (First run)
+  ansible.builtin.command: flatpak run --command=bottles-cli com.usebottles.bottles list bottles
+  changed_when: false
+
+- name: Create Galgame (JA) bottle
+  ansible.builtin.command: >
+    flatpak run --command=bottles-cli com.usebottles.bottles new 
+    --bottle-name Galgame --environment gaming
+  args:
+    creates: "~/.var/app/com.usebottles.bottles/data/bottles/bottles/Galgame/bottle.yml"
+
+- name: Apply perfected JA bottle configuration (Overwrites defaults with custom locale & DPI)
+  ansible.builtin.copy:
+    src: bottle_galgame_ja.yml
+    dest: "~/.var/app/com.usebottles.bottles/data/bottles/bottles/Galgame/bottle.yml"
+    mode: '0644'
+
+- name: Create Galgame_CN_2 (CN) bottle
+  ansible.builtin.command: >
+    flatpak run --command=bottles-cli com.usebottles.bottles new 
+    --bottle-name Galgame_CN_2 --environment gaming
+  args:
+    creates: "~/.var/app/com.usebottles.bottles/data/bottles/bottles/Galgame_CN_2/bottle.yml"
+
+- name: Apply perfected CN bottle configuration (Overwrites defaults with custom locale & DPI)
+  ansible.builtin.copy:
+    src: bottle_galgame_cn.yml
+    dest: "~/.var/app/com.usebottles.bottles/data/bottles/bottles/Galgame_CN_2/bottle.yml"
+    mode: '0644'
