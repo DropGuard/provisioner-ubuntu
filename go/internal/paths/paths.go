@@ -8,10 +8,6 @@ const (
 	// BootstrapBin is the bash entrypoint that installs and triggers Ansible.
 	BootstrapBin = "/usr/local/bin/bootstrap-provision.sh"
 
-
-	// FavBin is a helper script copied alongside.
-	FavBin = "/usr/local/bin/fav"
-
 	// ShareDir holds the provision payload (config/ + dotfiles/) that the
 	// provisioner reads on first boot.
 	ShareDir    = "/usr/local/share/provisioner-ubuntu"

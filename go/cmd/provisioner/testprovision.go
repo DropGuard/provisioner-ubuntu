@@ -278,7 +278,6 @@ mount -t iso9660 -o ro /dev/disk/by-label/provision-payload /mnt/payload
 cp /mnt/payload/first-boot.service /etc/systemd/system/first-boot.service
 cp /mnt/payload/bootstrap-provision.sh /usr/local/bin/bootstrap-provision.sh
 chmod +x /usr/local/bin/bootstrap-provision.sh
-cp /mnt/payload/fav.sh /usr/local/bin/fav 2>/dev/null || true
 cp -a /mnt/payload/config/. /usr/local/share/provisioner-ubuntu/config/
 cp -a /mnt/payload/dotfiles/. /usr/local/share/provisioner-ubuntu/dotfiles/
 cp -a /mnt/payload/ansible/. /usr/local/share/provisioner-ubuntu/ansible/

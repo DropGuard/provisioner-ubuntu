@@ -95,13 +95,10 @@ func Default() Config {
 			// Copy payload into the installed system. bootstrap.sh runs the Ansible playbook.
 			fmt.Sprintf("mkdir -p %s %s %s", "/target"+paths.ConfigDir, "/target"+paths.DotfilesDir, "/target"+paths.AnsibleDir),
 			fmt.Sprintf("cp /cdrom/nocloud/bootstrap-provision.sh %s", "/target"+paths.BootstrapBin),
-			fmt.Sprintf("cp /cdrom/nocloud/fav.sh %s 2>/dev/null || true", "/target"+paths.FavBin),
 			fmt.Sprintf("cp -a /cdrom/nocloud/config/. %s/ 2>/dev/null || true", "/target"+paths.ConfigDir),
 			fmt.Sprintf("cp -a /cdrom/nocloud/dotfiles/. %s/ 2>/dev/null || true", "/target"+paths.DotfilesDir),
 			fmt.Sprintf("cp -a /cdrom/nocloud/ansible/. %s/ 2>/dev/null || true", "/target"+paths.AnsibleDir),
-			fmt.Sprintf("chmod +x %s %s 2>/dev/null || true",
-				"/target"+paths.BootstrapBin,
-				"/target"+paths.FavBin),
+			fmt.Sprintf("chmod +x %s 2>/dev/null || true", "/target"+paths.BootstrapBin),
 			// First-boot provisioning service.
 			fmt.Sprintf("cp /cdrom/nocloud/first-boot.service %s", "/target"+paths.FirstBootUnit),
 			"curtin in-target --target=/target -- systemctl enable first-boot.service",

@@ -24,10 +24,6 @@ var scriptFiles = []struct {
 }{
 	{"first-boot.service", "first-boot.service", true},
 	{"bootstrap.sh", "bootstrap-provision.sh", true},
-
-	// fav.sh is copied with `|| true` tolerance in the late-commands, so a
-	// missing script is non-fatal and the build keeps going.
-	{"fav.sh", "fav.sh", false},
 }
 
 // Options configures the payload build.

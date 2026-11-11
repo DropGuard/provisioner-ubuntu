@@ -1,13 +1,4 @@
 ---
-- name: Set default image and video apps
-  ansible.builtin.shell: |
-    if [ "$(xdg-mime query default image/jpeg)" != "qimgv.desktop" ]; then
-      xdg-mime default qimgv.desktop image/jpeg image/png image/gif image/webp image/bmp image/tiff
-      echo "changed"
-    fi
-  register: mime_qimgv
-  changed_when: "'changed' in mime_qimgv.stdout"
-
 - name: Set Ghostwriter as default markdown editor
   ansible.builtin.shell: |
     if [ "$(xdg-mime query default text/markdown)" != "org.kde.ghostwriter.desktop" ]; then

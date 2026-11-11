@@ -39,7 +39,6 @@ func TestBuildFullRepo(t *testing.T) {
 	writeTree(t, filepath.Join(repo, "scripts"), map[string]string{
 		"first-boot.service": "[Unit]\n",
 		"bootstrap.sh":       "#!/bin/sh\n",
-		"fav.sh":             "#!/bin/sh\n",
 		"copy-to-usb.py":     "should not be copied\n", // not in the manifest
 	})
 	writeTree(t, filepath.Join(repo, "config"), map[string]string{
@@ -78,7 +77,7 @@ func TestBuildFullRepo(t *testing.T) {
 		t.Error("dotfiles not copied")
 	}
 	// Scripts and binary must be executable.
-	for _, name := range []string{"provision", "fav.sh", "first-boot.service"} {
+	for _, name := range []string{"provision", "first-boot.service"} {
 		fi, err := os.Stat(filepath.Join(out, name))
 		if err != nil {
 			continue
@@ -108,4 +107,3 @@ func TestBuildBinaryOnly(t *testing.T) {
 // TestBuildRequiresBinary guards the nocloud/provision contract: the
 // late-commands copy it unconditionally, so a payload without it must fail
 // loudly at build time instead of installing a system that never provisions.
-

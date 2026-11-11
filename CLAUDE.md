@@ -55,7 +55,7 @@ dotfiles/                 stateless user dotfiles mirrored to $HOME via GNU Stow
 scripts/                  bootstrap.sh, first-boot.service
 ```
 
-The seed payload (what lands in the ISO's `/nocloud/` or the USB's `/nocloud/`) is: `first-boot.service`, `bootstrap.sh`, `fav.sh`, `config/`, `dotfiles/`, `ansible/`, plus `user-data`/`meta-data`.
+The seed payload (what lands in the ISO's `/nocloud/` or the USB's `/nocloud/`) is: `first-boot.service`, `bootstrap.sh`, `config/`, `dotfiles/`, `ansible/`, plus `user-data`/`meta-data`.
 
 ## Hard-won facts (all validated in KVM, 2026-08)
 
