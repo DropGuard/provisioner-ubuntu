@@ -138,8 +138,8 @@ func aptConfFor(mirror, proxy string) *aptConf {
 		return nil
 	}
 	return &aptConf{
-		Proxy:    proxy,
-		Primary:  []aptMirror{{Arches: []string{"default"}, URI: "http://" + mirror + "/ubuntu/"}},
+		Proxy:   proxy,
+		Primary: []aptMirror{{Arches: []string{"default"}, URI: "http://" + mirror + "/ubuntu/"}},
 		// USTC serves the -security suite under the SAME /ubuntu/ root as primary
 		// (/ubuntu-security/ 404s — proven via apt-cacher-ng log + curl, 2026-08).
 		Security: []aptMirror{{Arches: []string{"default"}, URI: "http://" + mirror + "/ubuntu/"}},
