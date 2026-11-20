@@ -1,4 +1,20 @@
 ---
+# Default application associations.
+#
+# These are set with `xdg-mime default` rather than by shipping a
+# ~/.config/mimeapps.list, because mimeapps.list is a file the desktop rewrites
+# whenever the user changes a default from the settings UI. Committing it would
+# pin one machine's state and make stow fight the desktop on every run.
+#
+# Every task is guarded on the .desktop file existing: `xdg-mime default`
+# happily records an association for an application that is not installed,
+# which turns into "nothing opens this file" with no error anywhere.
+
+- name: Locate the Ghostwriter desktop entry
+  ansible.builtin.stat:
+    path: /usr/share/applications/org.kde.ghostwriter.desktop
+  register: ghostwriter_desktop
+
 - name: Set Ghostwriter as default markdown editor
   ansible.builtin.shell: |
     if [ "$(xdg-mime query default text/markdown)" != "org.kde.ghostwriter.desktop" ]; then
@@ -7,6 +23,42 @@
     fi
   register: mime_ghostwriter
   changed_when: "'changed' in mime_ghostwriter.stdout"
+  when: ghostwriter_desktop.stat.exists
+
+- name: Locate the Haruna desktop entry
+  ansible.builtin.stat:
+    path: /usr/share/applications/org.kde.haruna.desktop
+  register: haruna_desktop
+
+- name: Set Haruna as default video and audio player
+  ansible.builtin.shell: |
+    changed=0
+    for mime in {{ haruna_mime_types | join(' ') }}; do
+      if [ "$(xdg-mime query default "$mime")" != "org.kde.haruna.desktop" ]; then
+        xdg-mime default org.kde.haruna.desktop "$mime"
+        changed=1
+      fi
+    done
+    [ "$changed" = 1 ] && echo changed
+  register: mime_haruna
+  changed_when: "'changed' in mime_haruna.stdout"
+  when: haruna_desktop.stat.exists
+  vars:
+    haruna_mime_types:
+      - video/mp4
+      - video/x-matroska
+      - video/mpeg
+      - video/ogg
+      - video/quicktime
+      - video/vnd.avi
+      - video/x-msvideo
+      - video/x-ms-wmv
+      - video/webm
+      - audio/mpeg
+      - audio/mp4
+      - audio/flac
+      - audio/ogg
+      - audio/x-matroska
 
 - name: Set Kitty as default terminal in KDE
   ansible.builtin.command: kwriteconfig6 --file kdeglobals --group General --key TerminalApplication --type string "kitty"

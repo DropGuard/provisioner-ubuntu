@@ -20,6 +20,7 @@
       - rsync
       - stow
       - ghostwriter
+      - haruna
       - earlyoom
       - flatpak
       - enpass
