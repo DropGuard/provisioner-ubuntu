@@ -4,7 +4,7 @@
     name: docker
     state: present
 
-- name: Add dailyuser to docker group
+- name: Add the target user to the docker group
   ansible.builtin.user:
     name: "{{ target_user }}"
     groups: docker

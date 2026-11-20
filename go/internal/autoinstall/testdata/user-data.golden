@@ -18,14 +18,9 @@ autoinstall:
             reorder_uefi: false
         swap:
             size: 0
-    packages:
-        - openssh-server
-        - curl
-        - git
-        - build-essential
-        - qemu-guest-agent
+    packages: []
     ssh:
-        install-server: true
+        install-server: false
         allow-pw: true
     late-commands:
         - curtin in-target --target=/target -- bash -c 'printf "tzdata tzdata/Areas select Asia\ntzdata tzdata/Zones/Asia select Shanghai\n" | debconf-set-selections'

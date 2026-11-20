@@ -42,7 +42,7 @@ func testProvisionCmd() *cobra.Command {
 			vmtest.SetTestCredentials(pc.Identity.Username, pc.Identity.Password)
 			username := pc.Identity.Username
 			if username == "" {
-				username = "dailyuser"
+				username = provconfig.DefaultUsername
 			}
 			if work == "" {
 				work = filepath.Join(cacheDir, "vmtest-provision")
@@ -313,11 +313,12 @@ func consoleFailures(logPath string) string {
 }
 
 // debugBootHint prints a ready-to-run qemu command to re-open the preserved
-// overlay for interactive inspection (SSH: ssh -p 2222 dailyuser@localhost, pw 1).
-// Flags mirror vmtest.BootReady so the session behaves like the harness's.
+// overlay for interactive inspection, using the same credentials the harness
+// booted with. Flags mirror vmtest.BootReady so the session behaves like the
+// harness's.
 func debugBootHint(overlay, work string) string {
 	vars := filepath.Join(work, "debug.vars")
-	serial := "50026B727200FDDC" // project's target disk serial (storage.match.serial)
+	serial := provconfig.DefaultDiskSerial // target disk serial (storage.match.serial)
 	user, pass := vmtest.TestCredentials()
 	netdev := strings.Join(vmtest.NetdevArgs(), " ")
 	return fmt.Sprintf(`overlay kept at %s, to reopen an interactive session:

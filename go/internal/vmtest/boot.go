@@ -6,13 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 
 	"provisioner-ubuntu/internal/autoinstall"
+	"provisioner-ubuntu/internal/passwd"
 	"provisioner-ubuntu/internal/provconfig"
 )
 
@@ -40,7 +40,7 @@ type TestResult struct {
 	TimedOut   bool
 }
 
-const defaultDiskSerial = "50026B727200FDDC"
+const defaultDiskSerial = provconfig.DefaultDiskSerial
 
 // PreparedISO is the output of PrepareTestISO: the bootable repacked ISO plus
 // the tiny cidata seed disk carrying user-data/meta-data.
@@ -359,11 +359,7 @@ func copyFile(src, dst string) error {
 // produce) for the given plaintext password — the format autoinstall
 // user-data expects for identity.password_hash.
 func HashPassword(password string) (string, error) {
-	out, err := exec.Command("openssl", "passwd", "-6", password).Output()
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(out)), nil
+	return passwd.Hash(password)
 }
 
 // opensslPasswd hashes the default test password (provconfig.DefaultPassword,

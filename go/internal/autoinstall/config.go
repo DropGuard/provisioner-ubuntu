@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"strings"
 
+	"provisioner-ubuntu/internal/passwd"
 	"provisioner-ubuntu/internal/paths"
+	"provisioner-ubuntu/internal/provconfig"
 )
 
 // Identity configures the user created by the installer.
@@ -34,11 +36,37 @@ type Config struct {
 	DiskSerial   string
 	Packages     []string
 	SSHAllowPW   bool
+	SSHInstall   bool     // install openssh-server; implied by a non-empty SSHKey
 	AptMirror    string   // primary apt mirror for the install (cloud-init apt: module)
 	AptProxy     string   // apt proxy (e.g. host apt-cacher-ng at 10.0.2.2:3142); empty = none
 	EarlyCommand []string // run in the live session BEFORE the install starts
 	LateCommand  []string // run chrooted to /target during the install
 	Reboot       bool     // shutdown action after install
+}
+
+// ApplyProvConfig layers config/provisioner.yaml over a Config, hashing the
+// plaintext password on the way in. Every entry point that renders a seed
+// (usb, test-vm, config-gen) goes through this, so the fields a user can set
+// are applied identically everywhere and cannot drift between commands.
+func (c *Config) ApplyProvConfig(pc provconfig.Config) error {
+	if pc.Identity.Hostname != "" {
+		c.Identity.Hostname = pc.Identity.Hostname
+	}
+	c.SetUsername(pc.Identity.Username)
+	if pc.Identity.SSHKey != "" {
+		c.Identity.SSHKey = pc.Identity.SSHKey
+	}
+	if pc.Network.AptMirror != "" {
+		c.AptMirror = pc.Network.AptMirror
+	}
+	if pc.Identity.Password != "" {
+		hash, err := passwd.Hash(pc.Identity.Password)
+		if err != nil {
+			return fmt.Errorf("hash identity password: %w", err)
+		}
+		c.Identity.PasswordHash = hash
+	}
+	return nil
 }
 
 // SetUsername retargets the installed user, keeping late-commands rendered
@@ -60,22 +88,24 @@ func (c *Config) SetUsername(u string) {
 // including the late-commands that had to be added because the 26.04 desktop
 // installer's Locale/TimeZone controllers are no-ops for the target, and the
 // payload copy + first-boot service registration.
+//
+// Packages is deliberately empty: everything the provisioning pipeline needs
+// (git, ansible, build-essential) is installed by bootstrap.sh and the Ansible
+// roles afterwards, so nothing extra belongs on a user's machine. Test-only
+// packages live in TestPackages and are injected by the VM harness.
 func Default() Config {
 	return Config{
 		Identity: Identity{
 			Hostname: "ubuntu",
-			Username: "dailyuser",
+			Username: provconfig.DefaultUsername,
 		},
 		Locale:     "en_US.UTF-8",
 		Timezone:   "Asia/Shanghai",
 		Keyboard:   "us",
-		DiskSerial: "50026B727200FDDC",
-		Packages: []string{
-			"openssh-server", "curl", "git", "build-essential",
-			"qemu-guest-agent", // enables QMP guest-exec on the installed system
-		},
-		// (rendered into user-data). archive.ubuntu.com is ~90KB/s via this
-		// host's proxy vs ~1.6MB/s for the China mirror.
+		DiskSerial: provconfig.DefaultDiskSerial,
+		Packages:   nil,
+		// The China mirror matters here: archive.ubuntu.com crawls at ~90KB/s
+		// through this host's proxy versus ~1.6MB/s for the mirror.
 		AptMirror:  "mirrors.ustc.edu.cn",
 		SSHAllowPW: true,
 		Reboot:     true,
@@ -91,7 +121,7 @@ func Default() Config {
 			"curtin in-target --target=/target -- locale-gen",
 			"ln -sf /usr/share/zoneinfo/Asia/Shanghai /target/etc/localtime",
 			"mkdir -p /target/etc/sddm.conf.d",
-			"cat > /target/etc/sddm.conf.d/autologin.conf << 'EOF'\n[Autologin]\nUser=dailyuser\nSession=plasmawayland\nEOF",
+			"cat > /target/etc/sddm.conf.d/autologin.conf << 'EOF'\n[Autologin]\nUser=" + provconfig.DefaultUsername + "\nSession=plasmawayland\nEOF",
 			// Copy payload into the installed system. bootstrap.sh runs the Ansible playbook.
 			fmt.Sprintf("mkdir -p %s %s %s", "/target"+paths.ConfigDir, "/target"+paths.DotfilesDir, "/target"+paths.AnsibleDir),
 			fmt.Sprintf("cp /cdrom/nocloud/bootstrap-provision.sh %s", "/target"+paths.BootstrapBin),
@@ -113,6 +143,15 @@ func Default() Config {
 // cache was built under the dropguard name and is not SSH-reachable as dailyuser.
 const GoldenVersion = "v3"
 
+// TestPackages are the packages the E2E harness needs and a real install does
+// not. openssh-server provides the SSH channel test-provision drives the guest
+// over; qemu-guest-agent enables QMP guest-exec. Both are meaningless on a
+// user's machine, so they are never part of Default().
+var TestPackages = []string{
+	"openssh-server",
+	"qemu-guest-agent",
+}
+
 // Golden returns the minimal config for building the cached golden base image
 // (Stage 1 of the e2e pipeline). The image is the smallest clean base Stage 2
 // needs: a user to SSH into, openssh-server for the SSH channel, and
@@ -124,18 +163,16 @@ func Golden() Config {
 	return Config{
 		Identity: Identity{
 			Hostname: "ubuntu",
-			Username: "dailyuser",
+			Username: provconfig.DefaultUsername,
 		},
 		Locale:     "en_US.UTF-8",
 		Timezone:   "Asia/Shanghai",
 		Keyboard:   "us",
-		DiskSerial: "50026B727200FDDC",
-		Packages: []string{
-			"openssh-server", // SSH channel for test-provision and remote control
-			"qemu-guest-agent",
-		},
+		DiskSerial: provconfig.DefaultDiskSerial,
+		Packages:   TestPackages,
 		AptMirror:  "mirrors.ustc.edu.cn",
 		SSHAllowPW: true,
+		SSHInstall: true,  // test-provision drives the guest over SSH
 		Reboot:     false, // poweroff = clean VM exit signal
 	}
 }

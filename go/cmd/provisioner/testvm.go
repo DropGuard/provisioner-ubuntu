@@ -32,6 +32,18 @@ func testvmCmd() *cobra.Command {
 			}
 			vmtest.SetTestCredentials(pc.Identity.Username, pc.Identity.Password)
 
+			// Resolve the target serial the same way usb does: flag > config >
+			// built-in. Without this the harness would silently keep testing
+			// against the default serial while config/provisioner.yaml names a
+			// different disk, so the VM and the real USB build could diverge.
+			if serial == "" {
+				if pc.Serial != "" {
+					serial = pc.Serial
+				} else {
+					serial = provconfig.DefaultDiskSerial
+				}
+			}
+
 			if work == "" {
 				work = filepath.Join(cacheDir, "vmtest-work")
 			}
@@ -93,6 +105,10 @@ func testvmCmd() *cobra.Command {
 			}
 
 			cfg := autoinstall.Default()
+			// Default() is the production shape: no test packages, no SSH
+			// server. This VM is driven over SSH, so opt both back in.
+			cfg.Packages = autoinstall.TestPackages
+			cfg.SSHInstall = true
 			if err := applyProvConfig(&cfg, pc); err != nil {
 				return err
 			}
@@ -145,7 +161,7 @@ func testvmCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cacheDir, "cache-dir", "", "root cache dir (required)")
 	cmd.Flags().StringVar(&target, "target", "", "qcow2 target (default $work/target.qcow2)")
 	cmd.Flags().StringVar(&payload, "payload", "", "dir copied into nocloud/ (provision, first-boot.service, config/, ...)")
-	cmd.Flags().StringVar(&serial, "serial", "50026B727200FDDC", "target disk serial")
+	cmd.Flags().StringVar(&serial, "serial", "", "target disk serial (default from config, else the built-in)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 40*time.Minute, "qemu timeout")
 	cmd.Flags().StringVar(&aptProxy, "apt-proxy", "", "apt proxy for the install (e.g. http://10.0.2.2:3142 for host apt-cacher-ng)")
 	cmd.Flags().BoolVar(&repackOnly, "repack-only", false, "build the repacked ISO and stop (no VM)")
@@ -161,18 +177,7 @@ func testvmCmd() *cobra.Command {
 // sha512-crypt hash for user-data, and apt mirror — so the VM install uses the
 // same mirror as a real provision instead of a hard-coded dual track.
 func applyProvConfig(c *autoinstall.Config, pc provconfig.Config) error {
-	c.SetUsername(pc.Identity.Username)
-	if pc.Network.AptMirror != "" {
-		c.AptMirror = pc.Network.AptMirror
-	}
-	if pc.Identity.Password != "" {
-		h, err := vmtest.HashPassword(pc.Identity.Password)
-		if err != nil {
-			return fmt.Errorf("hash identity password: %w", err)
-		}
-		c.Identity.PasswordHash = h
-	}
-	return nil
+	return c.ApplyProvConfig(pc)
 }
 
 // goldenCacheVersion fingerprints the configured identity into the golden

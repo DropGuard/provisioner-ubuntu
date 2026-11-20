@@ -38,7 +38,7 @@ func usbCmd() *cobra.Command {
 				if cfg.Serial != "" {
 					serial = cfg.Serial
 				} else {
-					serial = "50026B727200FDDC"
+					serial = provconfig.DefaultDiskSerial
 				}
 			}
 			if iso == "" {

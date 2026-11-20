@@ -9,12 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/diskfs/go-diskfs"
 	"github.com/diskfs/go-diskfs/filesystem"
 
 	"provisioner-ubuntu/internal/autoinstall"
+	"provisioner-ubuntu/internal/passwd"
+	"provisioner-ubuntu/internal/provconfig"
 )
 
 // Options for building the USB.
@@ -36,7 +37,7 @@ func Build(opts Options) error {
 		opts.Serial = "50026B727200FDDC"
 	}
 	if opts.User == "" {
-		opts.User = "dailyuser"
+		opts.User = provconfig.DefaultUsername
 	}
 	part := opts.Disk + "1"
 	if err := run("parted", "-s", opts.Disk, "mklabel", "gpt"); err != nil {
@@ -70,9 +71,9 @@ func Build(opts Options) error {
 // writeSeed plants user-data + meta-data + payload + grub.cfg.
 func writeSeed(root string, opts Options) error {
 	if opts.Password == "" {
-		opts.Password = "1"
+		opts.Password = provconfig.DefaultPassword
 	}
-	hash, err := passwdHash(opts.Password)
+	hash, err := passwd.Hash(opts.Password)
 	if err != nil {
 		return err
 	}
@@ -85,6 +86,7 @@ func writeSeed(root string, opts Options) error {
 		cfg.AptMirror = opts.AptMirror
 	}
 	cfg.Identity.PasswordHash = hash
+	cfg.Identity.SSHKey = opts.SSHKey
 	cfg.DiskSerial = opts.Serial
 	ud, err := autoinstall.RenderUserData(cfg)
 	if err != nil {
@@ -162,14 +164,6 @@ func copyFromFS(fsys filesystem.FileSystem, src, dst string) error {
 	defer out.Close()
 	_, err = io.Copy(out, f)
 	return err
-}
-
-func passwdHash(password string) (string, error) {
-	out, err := exec.Command("openssl", "passwd", "-6", password).Output()
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(out)), nil
 }
 
 func run(name string, args ...string) error {

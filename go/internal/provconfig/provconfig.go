@@ -13,9 +13,12 @@ import (
 
 // Default identity — the single definition of "factory settings". The vmtest
 // harness defaults and the golden-cache default check both reference these.
+// They exist so a missing config file still produces a working install; a
+// config/provisioner.yaml that sets them takes precedence at every entry point.
 const (
-	DefaultUsername = "dailyuser"
-	DefaultPassword = "1"
+	DefaultUsername   = "dailyuser"
+	DefaultPassword   = "1"
+	DefaultDiskSerial = "50026B727200FDDC"
 )
 
 // Config mirrors the yaml structure of config/provisioner.yaml.

@@ -92,7 +92,11 @@ type sshConf struct {
 // does not recognize "# cloud-config" and would silently drop the config.
 func RenderUserData(c Config) (string, error) {
 	sshConfig := sshConf{
-		InstallServer: true,
+		// A configured key means the user wants to log in over SSH, so the
+		// server has to be there. Without a key this stays off: the install
+		// pipeline drives everything through first-boot.service locally, and
+		// openssh-server has no business on a desktop that never listens.
+		InstallServer: c.SSHInstall || c.Identity.SSHKey != "",
 		AllowPW:       c.SSHAllowPW,
 	}
 	if c.Identity.SSHKey != "" {
