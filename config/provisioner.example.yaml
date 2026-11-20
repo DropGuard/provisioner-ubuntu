@@ -1,0 +1,49 @@
+# Reference configuration for provisioner-ubuntu.
+#
+# Copy this file to config/provisioner.yaml and edit it. Every entry point
+# (usb, test-vm, test-provision, config-gen) reads the same file, so the ISO
+# build and the VM harness can never drift apart.
+#
+#   cp config/provisioner.example.yaml config/provisioner.yaml
+#
+# Every field below is optional: a missing file, or a missing key, falls back
+# to the built-in defaults in go/internal/provconfig. Only the two disk values
+# are worth setting before a real install — the defaults point at a disk you
+# probably do not own.
+
+# Block device of the USB stick that will be written (WIPED ENTIRELY).
+disk: "/dev/sdb"
+
+# Serial of the SSD to install onto. autoinstall matches this serial, so a
+# mismatch halts the installer instead of touching the wrong disk. Find it with:
+#   lsblk -o NAME,SERIAL,MODEL
+serial: "50026B727200FDDC"
+
+# Base ISO filename (the ubuntu-26.04 live-server image).
+iso: "ubuntu-26.04-live-server-amd64.iso"
+
+identity:
+  # Created during install, auto-logged-in via SDDM. Not a secret: it is
+  # written into the user-data seed, which ships on the ISO.
+  username: "dailyuser"
+
+  # Hashed at USB-build time and written into the seed; the plaintext value is
+  # not read on the installed system. Change it if the machine is not a
+  # throwaway test box.
+  password: "1"
+
+  hostname: "ubuntu"
+
+  # Optional Git identity for the provisioned user. Empty leaves Git unset.
+  git_name: ""
+  git_email: ""
+
+  # Optional SSH public key installed for the user. Setting it also installs
+  # openssh-server: the key is the signal that this machine should accept SSH
+  # logins. Left empty, no SSH server is installed at all — provisioning runs
+  # locally through first-boot.service and never needs one.
+  ssh_pub_key: ""
+
+network:
+  # apt mirror written into both the installer and the installed system.
+  apt_mirror: "mirrors.aliyun.com"

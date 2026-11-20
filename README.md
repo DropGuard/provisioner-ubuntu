@@ -24,7 +24,7 @@ Zero-interaction desktop setup from bare metal, powered by **cloud-init autoinst
 
 ### 1. Customize (optional)
 
-* **Target SSD & USB configuration**: Set target disk parameters in `config/provisioner.yaml`
+* **Target SSD & USB configuration**: Copy `config/provisioner.example.yaml` to `config/provisioner.yaml` and set your USB device and target SSD serial (see the comments in the file)
 * **Language runtimes**: Edit `config/mise.toml` (Node, Python, Go, Rust, etc.)
 * **Dotfiles**: Drop your config files into `dotfiles/` (mirrors `$HOME`)
 
