@@ -34,12 +34,15 @@
   ansible.builtin.shell: |
     changed=0
     for mime in {{ haruna_mime_types | join(' ') }}; do
-      if [ "$(xdg-mime query default "$mime")" != "org.kde.haruna.desktop" ]; then
-        xdg-mime default org.kde.haruna.desktop "$mime"
+      current="$(xdg-mime query default "$mime")" || exit $?
+      if [ "$current" != "org.kde.haruna.desktop" ]; then
+        xdg-mime default org.kde.haruna.desktop "$mime" || exit $?
         changed=1
       fi
     done
-    [ "$changed" = 1 ] && echo changed
+    if [ "$changed" = 1 ]; then
+      echo changed
+    fi
   register: mime_haruna
   changed_when: "'changed' in mime_haruna.stdout"
   when: haruna_desktop.stat.exists

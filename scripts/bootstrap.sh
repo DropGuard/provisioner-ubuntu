@@ -20,7 +20,9 @@ if [ -z "$MIRROR" ]; then
   echo "FATAL: apt_mirror not found or empty in $PAYLOAD_CONFIG — fix the config instead of guessing a mirror." >&2
   exit 1
 fi
-sed -i "s/cn\.archive\.ubuntu\.com\|archive\.ubuntu\.com\|security\.ubuntu\.com/${MIRROR}/g" \
+# Replace only URIs in Ubuntu's own deb822 file, including a previous mirror.
+# Other fields and additional source files remain untouched, as in mirrors.yml.
+sed -i "s|^URIs:.*$|URIs: http://${MIRROR}/ubuntu/|" \
   /etc/apt/sources.list.d/ubuntu.sources
 
 log "Updating apt index and installing Ansible..."

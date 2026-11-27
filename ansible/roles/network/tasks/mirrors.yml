@@ -1,6 +1,7 @@
 ---
-- name: Switch Ubuntu apt mirror to Aliyun
+# Only manage Ubuntu's own deb822 file; leave additional source files alone.
+- name: Configure Ubuntu apt mirror
   ansible.builtin.replace:
     path: /etc/apt/sources.list.d/ubuntu.sources
-    regexp: 'cn\.archive\.ubuntu\.com|archive\.ubuntu\.com|security\.ubuntu\.com'
-    replace: '{{ network.apt_mirror }}'
+    regexp: '^URIs:.*$'
+    replace: 'URIs: http://{{ network.apt_mirror }}/ubuntu/'
