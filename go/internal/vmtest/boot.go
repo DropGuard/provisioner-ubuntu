@@ -80,21 +80,12 @@ func (opts *TestOptions) Prepare() (*PreparedISO, error) {
 	repacked := filepath.Join(opts.WorkDir, "ubuntu-autoinstall.iso")
 	seedISO := filepath.Join(opts.WorkDir, "seed.iso")
 
-	var payload map[string][]byte
-	if opts.PayloadDir == "" {
-		payload = map[string][]byte{} // golden mode — no payload
-	} else {
+	files := map[string][]byte{} // golden mode — no payload
+	if opts.PayloadDir != "" {
 		var err error
-		payload, err = seedPayloadFromDir(opts.PayloadDir)
+		files, err = payload.ReadDir(opts.PayloadDir, opts.ProvisionConfig)
 		if err != nil {
 			return nil, fmt.Errorf("seed payload: %w", err)
-		}
-		if opts.ProvisionConfig != nil {
-			data, err := opts.ProvisionConfig.YAML()
-			if err != nil {
-				return nil, fmt.Errorf("render provisioner config: %w", err)
-			}
-			payload["config/provisioner.yaml"] = data
 		}
 	}
 	userData, err := autoinstall.RenderUserData(opts.Config)
@@ -103,7 +94,7 @@ func (opts *TestOptions) Prepare() (*PreparedISO, error) {
 	}
 	metaData := "# cloud-init meta-data — intentionally empty.\n"
 
-	if err := RepackISO(opts.CacheDir, opts.SourceISO, tree, repacked, payload); err != nil {
+	if err := RepackISO(opts.CacheDir, opts.SourceISO, tree, repacked, files); err != nil {
 		return nil, err
 	}
 	if err := WriteSeedISO(seedISO, userData, metaData); err != nil {
@@ -175,33 +166,6 @@ func waitForQEMU(done <-chan error, timeout time.Duration, kill func()) (bool, e
 		<-done
 		return true, fmt.Errorf("installation timed out after %s", timeout)
 	}
-}
-
-// seedPayloadFromDir reads payload files for nocloud/, excluding build metadata.
-func seedPayloadFromDir(dir string) (map[string][]byte, error) {
-	files := map[string][]byte{}
-	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		if rel == payload.MetadataFile {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		files[rel] = data
-		return nil
-	})
-	return files, err
 }
 
 type qemuOptions struct {

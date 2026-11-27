@@ -10,23 +10,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
 	"provisioner-ubuntu/internal/provconfig"
 )
 
-// scriptFiles maps a repo scripts/ filename to the payload filename expected
-// under nocloud/ (the late-commands reference these exact names). required is
-// true for scripts the autoinstall late-commands copy unconditionally — a
-// missing one silently breaks provisioning after install, so the build must
-// fail instead of emitting a payload without it.
-var scriptFiles = []struct {
-	src, dst string
-	required bool
-}{
-	{"first-boot.service", "first-boot.service", true},
-	{"bootstrap.sh", "bootstrap-provision.sh", true},
+// scriptFiles maps required repo scripts to their installation-media names.
+var scriptFiles = []struct{ src, dst string }{
+	{"first-boot.service", "first-boot.service"},
+	{"bootstrap.sh", "bootstrap-provision.sh"},
 }
 
 // Options configures the payload build.
@@ -80,10 +74,6 @@ func Build(o Options) error {
 }
 
 func buildInto(o Options) error {
-	if err := os.MkdirAll(o.Out, 0o755); err != nil {
-		return fmt.Errorf("mkdir %s: %w", o.Out, err)
-	}
-
 	if o.Binary != "" {
 		if err := copyMode(o.Binary, filepath.Join(o.Out, "provision"), 0o755); err != nil {
 			return fmt.Errorf("provision binary: %w", err)
@@ -93,12 +83,6 @@ func buildInto(o Options) error {
 	if o.Scripts != "" {
 		for _, sf := range scriptFiles {
 			src := filepath.Join(o.Scripts, sf.src)
-			if _, err := os.Stat(src); err != nil {
-				if sf.required {
-					return fmt.Errorf("scripts: required file %s missing (autoinstall late-commands reference it)", sf.src)
-				}
-				continue // optional script
-			}
 			if err := copyMode(src, filepath.Join(o.Out, sf.dst), 0o755); err != nil {
 				return fmt.Errorf("%s: %w", sf.src, err)
 			}
@@ -250,6 +234,40 @@ func resolvePath(path string) (string, error) {
 		suffix = filepath.Join(filepath.Base(path), suffix)
 		path = parent
 	}
+}
+
+// ReadDir loads payload files without build metadata and optionally overrides
+// config/provisioner.yaml with the effective settings for this installation.
+func ReadDir(dir string, config *provconfig.Config) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		if rel == MetadataFile {
+			return nil
+		}
+		files[rel], err = os.ReadFile(path)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if config != nil {
+		data, err := config.YAML()
+		if err != nil {
+			return nil, fmt.Errorf("render provisioner config: %w", err)
+		}
+		files["config/provisioner.yaml"] = data
+	}
+	return files, nil
 }
 
 // copyTree recursively copies src to dst (shallow dirs preserved).

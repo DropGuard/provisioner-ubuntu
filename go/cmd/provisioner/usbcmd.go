@@ -107,41 +107,5 @@ func buildUSBPayload(repo, payloadDir string, config provconfig.Config) (map[str
 		}
 		payloadDir = tmpPayload
 	}
-	payloadMap, err := payloadFromDir(payloadDir)
-	if err != nil {
-		return nil, err
-	}
-	configData, err := config.YAML()
-	if err != nil {
-		return nil, fmt.Errorf("render provisioner config: %w", err)
-	}
-	payloadMap["config/provisioner.yaml"] = configData
-	return payloadMap, nil
-}
-
-// payloadFromDir reads payload files, excluding local build metadata.
-func payloadFromDir(dir string) (map[string][]byte, error) {
-	files := map[string][]byte{}
-	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		if rel == payload.MetadataFile {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		files[rel] = data
-		return nil
-	})
-	return files, err
+	return payload.ReadDir(payloadDir, &config)
 }
