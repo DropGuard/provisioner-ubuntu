@@ -5,6 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"provisioner-ubuntu/internal/provconfig"
+
+	"gopkg.in/yaml.v3"
 )
 
 // writeTree creates files under dir for a fake repo.
@@ -104,6 +108,35 @@ func TestBuildBinaryOnly(t *testing.T) {
 	}
 }
 
-// TestBuildRequiresBinary guards the nocloud/provision contract: the
-// late-commands copy it unconditionally, so a payload without it must fail
-// loudly at build time instead of installing a system that never provisions.
+func TestBuildUsesEffectiveConfigAndKeepsPrivateFiles(test *testing.T) {
+	repo := test.TempDir()
+	writeTree(test, filepath.Join(repo, "config"), map[string]string{
+		"provisioner.yaml":             "identity:\n  username: olduser\n",
+		"proxy-subscription.txt":       "synthetic-private-url",
+		"proxy-subscription-cache.txt": "synthetic-private-cache",
+	})
+	config := provconfig.Config{}
+	config.Identity.Username = "selecteduser"
+	out := test.TempDir()
+	if err := Build(Options{Out: out, Config: filepath.Join(repo, "config"), ProvisionConfig: &config}); err != nil {
+		test.Fatal(err)
+	}
+	var rendered provconfig.Config
+	if err := yaml.Unmarshal([]byte(readAll(test, filepath.Join(out, "config/provisioner.yaml"))), &rendered); err != nil {
+		test.Fatal(err)
+	}
+	if rendered != config {
+		test.Fatalf("payload did not use the effective config: %+v", rendered)
+	}
+	for name, want := range map[string]string{
+		"proxy-subscription.txt":       "synthetic-private-url",
+		"proxy-subscription-cache.txt": "synthetic-private-cache",
+	} {
+		if got := readAll(test, filepath.Join(out, "config", name)); got != want {
+			test.Fatalf("private input %s changed: got %q, want %q", name, got, want)
+		}
+	}
+	if !strings.Contains(readAll(test, filepath.Join(repo, "config/provisioner.yaml")), "olduser") {
+		test.Fatal("source config must not be modified")
+	}
+}
