@@ -17,6 +17,7 @@ import (
 	"github.com/diskfs/go-diskfs/filesystem"
 
 	"provisioner-ubuntu/internal/autoinstall"
+	"provisioner-ubuntu/internal/payload"
 )
 
 // xorrisoParams holds the boot-structure parameters of the original Ubuntu
@@ -324,16 +325,19 @@ func WriteSeedISO(outPath, userData, metaData string) error {
 // mounts it by label. (The autoinstall seed.iso stays tiny; this one carries
 // the ansible playbooks, scripts, configs, and dotfiles.)
 func WritePayloadISO(outPath, label, payloadDir string) error {
-	return writeISODir(outPath, label, payloadDir)
+	return writeISODir(outPath, label, payloadDir, filepath.Join(payloadDir, payload.MetadataFile))
 }
 
 // writeISODir runs xorriso to build a non-bootable ISO from a directory's
-// contents with the given volume label.
-func writeISODir(outPath, label, dir string) error {
+// contents with the given volume label, omitting any excluded disk paths.
+func writeISODir(outPath, label, dir string, excluded ...string) error {
 	var stderr bytes.Buffer
-	cmd := exec.Command("xorriso", "-as", "mkisofs", "-r",
-		"-volid", label,
-		"-o", outPath, dir)
+	args := []string{"-as", "mkisofs", "-r", "-volid", label}
+	for _, path := range excluded {
+		args = append(args, "-m", path)
+	}
+	args = append(args, "-o", outPath, dir)
+	cmd := exec.Command("xorriso", args...)
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("xorriso %s: %w\n%s", label, err, stderr.String())

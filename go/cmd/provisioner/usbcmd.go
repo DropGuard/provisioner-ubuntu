@@ -33,13 +33,8 @@ func usbCmd() *cobra.Command {
 				return err
 			}
 
-			// Resolve parameters: CLI Flag > Config File > Smart Default
 			if serial == "" {
-				if cfg.Serial != "" {
-					serial = cfg.Serial
-				} else {
-					serial = provconfig.DefaultDiskSerial
-				}
+				serial = cfg.Serial
 			}
 			if iso == "" {
 				if cfg.ISO != "" {
@@ -63,36 +58,11 @@ func usbCmd() *cobra.Command {
 			if disk == "" {
 				return fmt.Errorf("target disk is required: specify via --disk (e.g. --disk /dev/sdb) or set 'disk' in config/provisioner.yaml")
 			}
+			cfg.ISO, cfg.Disk, cfg.Serial, cfg.Repo = iso, disk, serial, repo
 
-			// If payload dir is not provided, auto-build payload in temporary directory
-			var payloadMap map[string][]byte
-			if payloadDir != "" {
-				var err error
-				payloadMap, err = payloadFromDir(payloadDir)
-				if err != nil {
-					return err
-				}
-			} else {
-				tmpPayload, err := os.MkdirTemp("", "provision-payload-*")
-				if err != nil {
-					return fmt.Errorf("create temp payload dir: %w", err)
-				}
-				defer os.RemoveAll(tmpPayload)
-
-				fmt.Printf("auto-building seed payload from %s...\n", repo)
-				if err := payload.Build(payload.Options{
-					Out:      tmpPayload,
-					Scripts:  filepath.Join(repo, "scripts"),
-					Config:   filepath.Join(repo, "config"),
-					Dotfiles: filepath.Join(repo, "dotfiles"),
-					Ansible:  filepath.Join(repo, "ansible"),
-				}); err != nil {
-					return fmt.Errorf("build payload: %w", err)
-				}
-				payloadMap, err = payloadFromDir(tmpPayload)
-				if err != nil {
-					return err
-				}
+			payloadMap, err := buildUSBPayload(repo, payloadDir, cfg)
+			if err != nil {
+				return err
 			}
 
 			fmt.Printf("building USB on %s (target SSD serial: %s, iso: %s)...\n", disk, serial, iso)
@@ -112,15 +82,46 @@ func usbCmd() *cobra.Command {
 	cmd.Flags().StringVar(&configFile, "config", "", "provisioner config file path (default: config/provisioner.yaml)")
 	cmd.Flags().StringVar(&iso, "iso", "", "original Ubuntu desktop ISO (default: auto-detect)")
 	cmd.Flags().StringVar(&disk, "disk", "", "USB block device, e.g. /dev/sdb (WILL BE WIPED)")
-	cmd.Flags().StringVar(&serial, "serial", "", "target system disk serial (default from config or built-in)")
+	cmd.Flags().StringVar(&serial, "serial", "", "target system disk serial (default from config)")
 	cmd.Flags().StringVar(&repo, "repo", "", "repository root containing ansible/, config/, dotfiles/ (default: auto-detect)")
 	cmd.Flags().StringVar(&payloadDir, "payload", "", "explicit pre-built payload dir (optional; auto-builds if omitted)")
 	return cmd
 }
 
-// payloadFromDir reads every file under dir into a map keyed by relative path.
+func buildUSBPayload(repo, payloadDir string, config provconfig.Config) (map[string][]byte, error) {
+	if payloadDir == "" {
+		tmpPayload, err := os.MkdirTemp("", "provision-payload-*")
+		if err != nil {
+			return nil, fmt.Errorf("create temp payload dir: %w", err)
+		}
+		defer os.RemoveAll(tmpPayload)
+		fmt.Printf("auto-building seed payload from %s...\n", repo)
+		if err := payload.Build(payload.Options{
+			Out:      tmpPayload,
+			Scripts:  filepath.Join(repo, "scripts"),
+			Config:   filepath.Join(repo, "config"),
+			Dotfiles: filepath.Join(repo, "dotfiles"),
+			Ansible:  filepath.Join(repo, "ansible"),
+		}); err != nil {
+			return nil, fmt.Errorf("build payload: %w", err)
+		}
+		payloadDir = tmpPayload
+	}
+	payloadMap, err := payloadFromDir(payloadDir)
+	if err != nil {
+		return nil, err
+	}
+	configData, err := config.YAML()
+	if err != nil {
+		return nil, fmt.Errorf("render provisioner config: %w", err)
+	}
+	payloadMap["config/provisioner.yaml"] = configData
+	return payloadMap, nil
+}
+
+// payloadFromDir reads payload files, excluding local build metadata.
 func payloadFromDir(dir string) (map[string][]byte, error) {
-	payload := map[string][]byte{}
+	files := map[string][]byte{}
 	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -132,12 +133,15 @@ func payloadFromDir(dir string) (map[string][]byte, error) {
 		if err != nil {
 			return err
 		}
+		if rel == payload.MetadataFile {
+			return nil
+		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		payload[rel] = data
+		files[rel] = data
 		return nil
 	})
-	return payload, err
+	return files, err
 }

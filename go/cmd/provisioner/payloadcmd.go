@@ -33,7 +33,7 @@ func buildPayloadCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&out, "out", "build/payload", "output dir")
+	cmd.Flags().StringVar(&out, "out", "build/payload", "output snapshot dir (must be empty or owned by build-payload)")
 	cmd.Flags().StringVar(&binary, "binary", "", "provisioner binary, copied as nocloud/provision (optional)")
 	cmd.Flags().StringVar(&repo, "repo", ".", "repo root containing scripts/, config/, dotfiles/")
 	return cmd

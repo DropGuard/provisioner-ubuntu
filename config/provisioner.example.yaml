@@ -6,10 +6,10 @@
 #
 #   cp config/provisioner.example.yaml config/provisioner.yaml
 #
-# Every field below is optional: a missing file, or a missing key, falls back
-# to the built-in defaults in go/internal/provconfig. Only the two disk values
-# are worth setting before a real install — the defaults point at a disk you
-# probably do not own.
+# The config file is required by the CLI; missing keys stay empty and commands
+# fail when a required value is not supplied here or by a command-line flag.
+# For USB creation, set the ISO and USB device below; autoinstall also needs an
+# explicit target serial, identity, and apt mirror.
 
 # Block device of the USB stick that will be written (WIPED ENTIRELY).
 disk: "/dev/sdb"

@@ -30,18 +30,21 @@ func testvmCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			vmtest.SetTestCredentials(pc.Identity.Username, pc.Identity.Password)
-
-			// Resolve the target serial the same way usb does: flag > config >
-			// built-in. Without this the harness would silently keep testing
-			// against the default serial while config/provisioner.yaml names a
-			// different disk, so the VM and the real USB build could diverge.
 			if serial == "" {
-				if pc.Serial != "" {
-					serial = pc.Serial
-				} else {
-					serial = provconfig.DefaultDiskSerial
-				}
+				serial = pc.Serial
+			}
+			pc.Serial = serial
+			pc.ISO = iso
+			cfg := autoinstall.Default()
+			if golden {
+				cfg = autoinstall.Golden()
+			}
+			if err := applyProvConfig(&cfg, pc); err != nil {
+				return err
+			}
+			vmtest.SetTestCredentials(pc.Identity.Username, pc.Identity.Password)
+			if aptProxy != "" {
+				cfg.AptProxy = aptProxy
 			}
 
 			if work == "" {
@@ -61,16 +64,6 @@ func testvmCmd() *cobra.Command {
 					return nil
 				}
 				fmt.Printf("building golden image (this will take ~10 min)...\n")
-				cfg := autoinstall.Golden()
-				if err := applyProvConfig(&cfg, pc); err != nil {
-					return err
-				}
-				if serial != "" {
-					cfg.DiskSerial = serial
-				}
-				if aptProxy != "" {
-					cfg.AptProxy = aptProxy
-				}
 				if timeout == 0 {
 					timeout = 30 * time.Minute
 				}
@@ -104,28 +97,19 @@ func testvmCmd() *cobra.Command {
 				return nil
 			}
 
-			cfg := autoinstall.Default()
 			// Default() is the production shape: no test packages, no SSH
 			// server. This VM is driven over SSH, so opt both back in.
 			cfg.Packages = autoinstall.TestPackages
 			cfg.SSHInstall = true
-			if err := applyProvConfig(&cfg, pc); err != nil {
-				return err
-			}
-			if serial != "" {
-				cfg.DiskSerial = serial
-			}
-			if aptProxy != "" {
-				cfg.AptProxy = aptProxy
-			}
 			opts := vmtest.TestOptions{
-				SourceISO:  iso,
-				CacheDir:   cacheDir,
-				WorkDir:    work,
-				TargetDisk: target,
-				Timeout:    timeout,
-				Config:     cfg,
-				PayloadDir: payload,
+				SourceISO:       iso,
+				CacheDir:        cacheDir,
+				WorkDir:         work,
+				TargetDisk:      target,
+				Timeout:         timeout,
+				Config:          cfg,
+				PayloadDir:      payload,
+				ProvisionConfig: &pc,
 				ProgressFunc: func(p vmtest.ProgressReport) {
 					tail := lastLine(filepath.Join(work, "console.log"))
 					fmt.Printf("  progress: %.1f GiB written (vm %s) | %s\n", p.WrittenGiB, p.Status, tail)
@@ -148,10 +132,9 @@ func testvmCmd() *cobra.Command {
 				return err
 			}
 			if res.TimedOut {
-				fmt.Printf("qemu TIMED OUT after %s — check %s\n", timeout, res.ConsoleLog)
-			} else {
-				fmt.Printf("qemu exited (install finished). target: %s\n", humanSize(res.TargetSize))
+				return fmt.Errorf("qemu timed out after %s — check %s", opts.Timeout, res.ConsoleLog)
 			}
+			fmt.Printf("qemu exited (install finished). target: %s\n", humanSize(res.TargetSize))
 			fmt.Printf("console log: %s\n", res.ConsoleLog)
 			return nil
 		},
@@ -161,7 +144,7 @@ func testvmCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cacheDir, "cache-dir", "", "root cache dir (required)")
 	cmd.Flags().StringVar(&target, "target", "", "qcow2 target (default $work/target.qcow2)")
 	cmd.Flags().StringVar(&payload, "payload", "", "dir copied into nocloud/ (provision, first-boot.service, config/, ...)")
-	cmd.Flags().StringVar(&serial, "serial", "", "target disk serial (default from config, else the built-in)")
+	cmd.Flags().StringVar(&serial, "serial", "", "target disk serial (default from config)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 40*time.Minute, "qemu timeout")
 	cmd.Flags().StringVar(&aptProxy, "apt-proxy", "", "apt proxy for the install (e.g. http://10.0.2.2:3142 for host apt-cacher-ng)")
 	cmd.Flags().BoolVar(&repackOnly, "repack-only", false, "build the repacked ISO and stop (no VM)")
@@ -185,8 +168,7 @@ func applyProvConfig(c *autoinstall.Config, pc provconfig.Config) error {
 // of silently producing an image the SSH harness can't log into. Defaults
 // keep the plain version string (no cache invalidation).
 func goldenCacheVersion(pc provconfig.Config) string {
-	if (pc.Identity.Username == "" || pc.Identity.Username == provconfig.DefaultUsername) &&
-		(pc.Identity.Password == "" || pc.Identity.Password == provconfig.DefaultPassword) {
+	if pc.Identity.Username == provconfig.DefaultUsername && pc.Identity.Password == provconfig.DefaultPassword {
 		return autoinstall.GoldenVersion
 	}
 	sum := sha256.Sum256([]byte(pc.Identity.Username + ":" + pc.Identity.Password))

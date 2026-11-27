@@ -24,20 +24,17 @@ func configgenCmd() *cobra.Command {
 				return err
 			}
 
-			c := autoinstall.Default()
-			if err := c.ApplyProvConfig(pc); err != nil {
-				return err
-			}
-
 			// Flags win over the config file.
 			if serial != "" {
-				c.DiskSerial = serial
+				pc.Serial = serial
 			}
 			if user != "" {
-				c.Identity.Username = user
+				pc.Identity.Username = user
 			}
-			if passHash != "" {
-				c.Identity.PasswordHash = passHash
+			c := autoinstall.Default()
+			c.Identity.PasswordHash = passHash
+			if err := c.ApplyProvConfig(pc); err != nil {
+				return err
 			}
 
 			ud, err := autoinstall.RenderUserData(c)

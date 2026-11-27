@@ -49,23 +49,31 @@ type Config struct {
 // (usb, test-vm, config-gen) goes through this, so the fields a user can set
 // are applied identically everywhere and cannot drift between commands.
 func (c *Config) ApplyProvConfig(pc provconfig.Config) error {
-	if pc.Identity.Hostname != "" {
-		c.Identity.Hostname = pc.Identity.Hostname
+	for _, field := range []struct{ name, value string }{
+		{"serial", pc.Serial},
+		{"identity.username", pc.Identity.Username},
+		{"identity.hostname", pc.Identity.Hostname},
+		{"network.apt_mirror", pc.Network.AptMirror},
+	} {
+		if field.value == "" {
+			return fmt.Errorf("config: %s is required", field.name)
+		}
 	}
-	c.SetUsername(pc.Identity.Username)
-	if pc.Identity.SSHKey != "" {
-		c.Identity.SSHKey = pc.Identity.SSHKey
-	}
-	if pc.Network.AptMirror != "" {
-		c.AptMirror = pc.Network.AptMirror
-	}
-	if pc.Identity.Password != "" {
+	if c.Identity.PasswordHash == "" {
+		if pc.Identity.Password == "" {
+			return fmt.Errorf("config: identity.password is required (or provide --pass-hash for config-gen)")
+		}
 		hash, err := passwd.Hash(pc.Identity.Password)
 		if err != nil {
 			return fmt.Errorf("hash identity password: %w", err)
 		}
 		c.Identity.PasswordHash = hash
 	}
+	c.DiskSerial = pc.Serial
+	c.Identity.Hostname = pc.Identity.Hostname
+	c.SetUsername(pc.Identity.Username)
+	c.Identity.SSHKey = pc.Identity.SSHKey
+	c.AptMirror = pc.Network.AptMirror
 	return nil
 }
 
@@ -96,7 +104,7 @@ func (c *Config) SetUsername(u string) {
 func Default() Config {
 	return Config{
 		Identity: Identity{
-			Hostname: "ubuntu",
+			Hostname: provconfig.DefaultHostname,
 			Username: provconfig.DefaultUsername,
 		},
 		Locale:     "en_US.UTF-8",
@@ -106,7 +114,7 @@ func Default() Config {
 		Packages:   nil,
 		// The China mirror matters here: archive.ubuntu.com crawls at ~90KB/s
 		// through this host's proxy versus ~1.6MB/s for the mirror.
-		AptMirror:  "mirrors.ustc.edu.cn",
+		AptMirror:  provconfig.DefaultAptMirror,
 		SSHAllowPW: true,
 		Reboot:     true,
 		LateCommand: []string{
@@ -162,7 +170,7 @@ var TestPackages = []string{
 func Golden() Config {
 	return Config{
 		Identity: Identity{
-			Hostname: "ubuntu",
+			Hostname: provconfig.DefaultHostname,
 			Username: provconfig.DefaultUsername,
 		},
 		Locale:     "en_US.UTF-8",
@@ -170,7 +178,7 @@ func Golden() Config {
 		Keyboard:   "us",
 		DiskSerial: provconfig.DefaultDiskSerial,
 		Packages:   TestPackages,
-		AptMirror:  "mirrors.ustc.edu.cn",
+		AptMirror:  provconfig.DefaultAptMirror,
 		SSHAllowPW: true,
 		SSHInstall: true,  // test-provision drives the guest over SSH
 		Reboot:     false, // poweroff = clean VM exit signal

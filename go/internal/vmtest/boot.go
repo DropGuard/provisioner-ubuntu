@@ -13,18 +13,20 @@ import (
 
 	"provisioner-ubuntu/internal/autoinstall"
 	"provisioner-ubuntu/internal/passwd"
+	"provisioner-ubuntu/internal/payload"
 	"provisioner-ubuntu/internal/provconfig"
 )
 
 // TestOptions configures one full VM autoinstall validation run.
 type TestOptions struct {
-	SourceISO  string        // the original Ubuntu desktop ISO
-	CacheDir   string        // root cache dir for golden images and repacked ISOs
-	WorkDir    string        // scratch dir (defaults to $CacheDir/vmtest-work)
-	TargetDisk string        // qcow2 written by the installer (defaults to $WorkDir/target.qcow2)
-	Timeout    time.Duration // overall qemu timeout
-	Config     autoinstall.Config
-	PayloadDir string // copied into nocloud/ (provision, first-boot.service, config/, ...)
+	SourceISO       string        // the original Ubuntu desktop ISO
+	CacheDir        string        // root cache dir for golden images and repacked ISOs
+	WorkDir         string        // scratch dir (defaults to $CacheDir/vmtest-work)
+	TargetDisk      string        // qcow2 written by the installer (defaults to $WorkDir/target.qcow2)
+	Timeout         time.Duration // overall qemu timeout
+	Config          autoinstall.Config
+	PayloadDir      string // copied into nocloud/ (provision, first-boot.service, config/, ...)
+	ProvisionConfig *provconfig.Config
 
 	// ProgressFunc (if set) is called periodically during the install with the
 	// target write progress; OnStall fires when the disk stops being written
@@ -87,6 +89,13 @@ func (opts *TestOptions) Prepare() (*PreparedISO, error) {
 		if err != nil {
 			return nil, fmt.Errorf("seed payload: %w", err)
 		}
+		if opts.ProvisionConfig != nil {
+			data, err := opts.ProvisionConfig.YAML()
+			if err != nil {
+				return nil, fmt.Errorf("render provisioner config: %w", err)
+			}
+			payload["config/provisioner.yaml"] = data
+		}
 	}
 	userData, err := autoinstall.RenderUserData(opts.Config)
 	if err != nil {
@@ -137,20 +146,15 @@ func (opts *TestOptions) Run() (*TestResult, error) {
 		return nil, fmt.Errorf("qemu: %w", err)
 	}
 
-	timedOut := false
 	if opts.ProgressFunc != nil || opts.OnStall != nil {
 		// Watch write progress via qemu-img info and detect silent hangs in the background.
 		go func() {
 			WatchProgress(opts.TargetDisk, pid, 30*time.Second, 5*time.Minute, opts.ProgressFunc, opts.OnStall)
 		}()
 	}
-	select {
-	case <-done:
-		// qemu exited on its own (install finished and rebooted).
-	case <-time.After(opts.Timeout):
-		kill()
-		<-done
-		timedOut = true
+	timedOut, err := waitForQEMU(done, opts.Timeout, kill)
+	if err != nil {
+		return &TestResult{ConsoleLog: consoleLog, TimedOut: timedOut}, fmt.Errorf("qemu install failed (console: %s): %w", consoleLog, err)
 	}
 
 	st, err := os.Stat(opts.TargetDisk)
@@ -160,10 +164,22 @@ func (opts *TestOptions) Run() (*TestResult, error) {
 	return &TestResult{TargetSize: st.Size(), ConsoleLog: consoleLog, TimedOut: timedOut}, nil
 }
 
-// seedPayloadFromDir reads every file under dir into a map keyed by its
-// relative path, for planting under nocloud/.
+func waitForQEMU(done <-chan error, timeout time.Duration, kill func()) (bool, error) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return false, err
+	case <-timer.C:
+		kill()
+		<-done
+		return true, fmt.Errorf("installation timed out after %s", timeout)
+	}
+}
+
+// seedPayloadFromDir reads payload files for nocloud/, excluding build metadata.
 func seedPayloadFromDir(dir string) (map[string][]byte, error) {
-	payload := map[string][]byte{}
+	files := map[string][]byte{}
 	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -175,14 +191,17 @@ func seedPayloadFromDir(dir string) (map[string][]byte, error) {
 		if err != nil {
 			return err
 		}
+		if rel == payload.MetadataFile {
+			return nil
+		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		payload[rel] = data
+		files[rel] = data
 		return nil
 	})
-	return payload, err
+	return files, err
 }
 
 type qemuOptions struct {
@@ -372,7 +391,7 @@ func opensslPasswd() (string, error) {
 // path AND the debug hint in cmd/provisioner — a debug session must run the
 // same network setup as the environment under test.
 func NetdevArgs() []string {
-	return []string{"-netdev", "user,id=net0,hostfwd=tcp::2222-:22",
+	return []string{"-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22",
 		"-device", "virtio-net-pci,netdev=net0"}
 }
 

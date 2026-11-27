@@ -39,11 +39,14 @@ func testProvisionCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			vmtest.SetTestCredentials(pc.Identity.Username, pc.Identity.Password)
 			username := pc.Identity.Username
 			if username == "" {
-				username = provconfig.DefaultUsername
+				return fmt.Errorf("config: identity.username is required")
 			}
+			if pc.Identity.Password == "" {
+				return fmt.Errorf("config: identity.password is required")
+			}
+			vmtest.SetTestCredentials(username, pc.Identity.Password)
 			if work == "" {
 				work = filepath.Join(cacheDir, "vmtest-provision")
 			}
@@ -60,7 +63,7 @@ func testProvisionCmd() *cobra.Command {
 				if !checkOnly {
 					return fmt.Errorf("--base is required (or use --check-only to reuse the cached provisioned snapshot)")
 				}
-				fp, err := payloadFingerprint(repo)
+				fp, err := payloadFingerprint(repo, pc)
 				if err != nil {
 					return err
 				}
@@ -80,11 +83,12 @@ func testProvisionCmd() *cobra.Command {
 				// Assemble the provision payload (scripts + config + dotfiles + ansible).
 				payloadDir := filepath.Join(work, "payload")
 				if err := payload.Build(payload.Options{
-					Out:      payloadDir,
-					Scripts:  filepath.Join(repo, "scripts"),
-					Config:   filepath.Join(repo, "config"),
-					Dotfiles: filepath.Join(repo, "dotfiles"),
-					Ansible:  filepath.Join(repo, "ansible"),
+					Out:             payloadDir,
+					Scripts:         filepath.Join(repo, "scripts"),
+					Config:          filepath.Join(repo, "config"),
+					Dotfiles:        filepath.Join(repo, "dotfiles"),
+					Ansible:         filepath.Join(repo, "ansible"),
+					ProvisionConfig: &pc,
 				}); err != nil {
 					return err
 				}
@@ -141,10 +145,10 @@ func testProvisionCmd() *cobra.Command {
 					return fmt.Errorf("first-boot.service FAILED — provision did not complete\ndebug: %s", debugBootHint(overlay, work))
 				}
 
-				// Assert graphical autologin: when SDDM is active, the target user must already be logged into a session
+				// Assert SDDM and an active local graphical session, allowing startup time.
 				fmt.Println("asserting desktop graphical session autologin...")
-				desktopCheckCmd := fmt.Sprintf(`if systemctl is-active --quiet sddm; then loginctl list-sessions --no-legend | grep -q '%s' || { echo 'ERROR: SDDM is active but %s session is not logged in (autologin failed)'; exit 1; }; fi`, username, username)
-				if out, err := vmtest.SshRun(sess.SSH, desktopCheckCmd, 30*time.Second); err != nil {
+				desktopCheckCmd := desktopCheckCommand(username, 30)
+				if out, err := vmtest.SshRun(sess.SSH, desktopCheckCmd, 70*time.Second); err != nil {
 					return fmt.Errorf("desktop autologin assertion FAILED: %w\n%s\ndebug: %s", err, out, debugBootHint(overlay, work))
 				}
 
@@ -191,7 +195,7 @@ echo "DEVELOPER_ENV_OK"
 			if !checkOnly {
 				sess.Kill()
 				time.Sleep(2 * time.Second)
-				fp, fperr := payloadFingerprint(repo)
+				fp, fperr := payloadFingerprint(repo, pc)
 				if fperr != nil {
 					return fperr
 				}
@@ -218,14 +222,43 @@ echo "DEVELOPER_ENV_OK"
 	return cmd
 }
 
+func desktopCheckCommand(username string, attempts int) string {
+	return fmt.Sprintf(`set -eu
+target_user='%s'
+attempt=0
+while [ "$attempt" -lt %d ]; do
+    attempt=$((attempt + 1))
+    if systemctl is-active --quiet sddm; then
+        sessions=$(loginctl list-sessions --no-legend --no-pager)
+        for session in $(printf '%%s\n' "$sessions" | awk '{print $1}'); do
+            info=$(loginctl show-session "$session" --property=Name --property=Type --property=Active --property=Remote) || continue
+            printf '%%s\n' "$info" | grep -Fxq "Name=$target_user" || continue
+            printf '%%s\n' "$info" | grep -Eq '^Type=(wayland|x11)$' || continue
+            printf '%%s\n' "$info" | grep -Fxq 'Active=yes' || continue
+            printf '%%s\n' "$info" | grep -Fxq 'Remote=no' || continue
+            exit 0
+        done
+    fi
+    if [ "$attempt" -lt %d ]; then sleep 2; fi
+done
+echo "ERROR: SDDM is inactive or no active local graphical session exists for $target_user" >&2
+exit 1
+`, strings.ReplaceAll(username, "'", `'\''`), attempts, attempts)
+}
+
 // payloadFingerprint hashes the provision payload sources (ansible/, config/,
 // dotfiles/, scripts/ — paths, modes and contents) into a short key. It names
 // the cached provisioned snapshot: any payload change invalidates the cache.
-// payloadFingerprint hashes (path, mode, size, mtime) of every file under the
+// payloadFingerprint hashes the effective config and (path, mode, size, mtime) of every file under the
 // Payload source dirs. Stat-only: any real change to contents/permissions/additions
 // makes the fingerprint move without reading file bytes — O(stat) replaces O(bytes).
-func payloadFingerprint(repo string) (string, error) {
+func payloadFingerprint(repo string, config provconfig.Config) (string, error) {
 	h := sha256.New()
+	configData, err := config.YAML()
+	if err != nil {
+		return "", fmt.Errorf("fingerprint provisioner config: %w", err)
+	}
+	h.Write(configData)
 	for _, dir := range []string{"ansible", "config", "dotfiles", "scripts"} {
 		root := filepath.Join(repo, dir)
 		if _, err := os.Stat(root); os.IsNotExist(err) {
@@ -339,8 +372,8 @@ func debugBootHint(overlay, work string) string {
 //
 // subB64 (base64 of the subscription response body, may be empty) is planted
 // next to the subscription URL file as proxy-subscription-cache.txt — a
-// test-only escape hatch: the payload ISO carries no node secrets, and the
-// body is delivered here over SSH straight from host memory.
+// test-only escape hatch: a fresh body can also be delivered over SSH straight
+// from host memory, independently of any cache copied with the payload.
 func deliverAndStartProvision(client *ssh.Client, subB64 string) error {
 	script := provisionPlaceScript
 	if subB64 != "" {
@@ -408,17 +441,11 @@ func waitProvisionDone(client *ssh.Client, timeout, progressInterval time.Durati
 	for time.Now().Before(deadline) {
 		out, _ := vmtest.SshRun(client, "systemctl is-active first-boot.service", 10*time.Second)
 		state := strings.TrimSpace(out)
-		switch state {
-		// "inactive"/"" can be observed before the start job lands (enable --now
-		// --no-block returns once queued), so treat them as still-booting.
-		case "activating", "reloading", "inactive", "":
-			// still running or not yet started
-		default:
-			if strings.HasPrefix(state, "Failed to retrieve") || strings.Contains(state, "disconnected from message bus") {
-				// dbus restarted during package installation (e.g. sddm/kde); transient error, keep waiting.
-				break
-			}
-			// "active" (RemainAfterExit, finished) or "failed"
+		finished, err := provisionStateFinished(state)
+		if err != nil {
+			return "", err
+		}
+		if finished {
 			fmt.Printf("first-boot.service state: %s\n", state)
 			return state, nil
 		}
@@ -440,6 +467,20 @@ func waitProvisionDone(client *ssh.Client, timeout, progressInterval time.Durati
 		time.Sleep(5 * time.Second)
 	}
 	return "", fmt.Errorf("first-boot.service still running after %v", timeout)
+}
+
+func provisionStateFinished(state string) (bool, error) {
+	switch state {
+	case "active", "failed":
+		return true, nil
+	case "activating", "reloading", "deactivating", "inactive", "":
+		return false, nil
+	default:
+		if strings.HasPrefix(state, "Failed to retrieve") || strings.Contains(state, "disconnected from message bus") {
+			return false, nil
+		}
+		return false, fmt.Errorf("unexpected first-boot.service state: %s", state)
+	}
 }
 
 // lastAnsibleTask returns the most recent "TASK [..]" line from the console log,
