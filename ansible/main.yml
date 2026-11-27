@@ -11,16 +11,11 @@
       DEBIAN_FRONTEND: noninteractive
       NEEDRESTART_MODE: a
       NEEDRESTART_FRONTEND: noninteractive
+  module_defaults:
+    ansible.builtin.apt:
+      policy_rc_d: 101
 
   pre_tasks:
-    - name: Block service autostart on apt install
-      ansible.builtin.copy:
-        dest: /usr/sbin/policy-rc.d
-        content: |
-          #!/bin/sh
-          exit 101
-        mode: '0755'
-    
     - name: Pre-create Homebrew directory
       ansible.builtin.file:
         path: /home/linuxbrew/.linuxbrew
@@ -38,11 +33,6 @@
     - { role: user, become_user: "{{ target_user }}", tags: ['user', 'dotfiles'] }
     - { role: handover, tags: ['handover', 'network'] }
   post_tasks:
-    - name: Unblock service autostart
-      ansible.builtin.file:
-        path: /usr/sbin/policy-rc.d
-        state: absent
-
     - name: Disable first-boot service
       ansible.builtin.systemd:
         name: first-boot.service

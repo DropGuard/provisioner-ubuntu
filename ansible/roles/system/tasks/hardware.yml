@@ -6,8 +6,27 @@
   changed_when: false
 
 - name: Install NVIDIA drivers
-  ansible.builtin.shell: ubuntu-drivers autoinstall
+  ansible.builtin.shell: |
+    set -eu
+    policy=/usr/sbin/policy-rc.d
+    backup=$(mktemp -d)
+    if [ -e "$policy" ] || [ -L "$policy" ]; then
+      mv "$policy" "$backup/policy-rc.d" || { rmdir "$backup"; exit 1; }
+    fi
+    restore_policy() {
+      rm -f "$policy"
+      if [ -e "$backup/policy-rc.d" ] || [ -L "$backup/policy-rc.d" ]; then
+        mv "$backup/policy-rc.d" "$policy"
+      fi
+      rmdir "$backup"
+    }
+    trap restore_policy EXIT
+    trap 'exit 1' HUP INT TERM
+    printf '#!/bin/sh\nexit 101\n' > "$policy"
+    chmod 0755 "$policy"
+    ubuntu-drivers install
   args:
+    executable: /bin/bash
     creates: /usr/bin/nvidia-smi
   when: nvidia_check.rc == 0
 
