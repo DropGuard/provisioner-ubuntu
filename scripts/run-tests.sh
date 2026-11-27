@@ -39,18 +39,25 @@ else
     echo "  > No local apt cache detected, will fetch directly"
 fi
 
+GOLDEN_PATH_FILE=$(mktemp)
+trap 'rm -f -- "$GOLDEN_PATH_FILE"' EXIT
+
 go run ./cmd/provisioner test-vm \
     --golden \
+    --golden-path-file "$GOLDEN_PATH_FILE" \
     --iso "$ISO_PATH" \
     --cache-dir "$CACHE_DIR" \
     --work "$WORK_DIR" \
     "${PROXY_ARGS[@]}"
 
 echo -e "\n[2/2] Running full provisioning and validation (Stage 2: Provision) ..."
-# shellcheck disable=SC2012
-GOLDEN_BASE=$(ls -t "$CACHE_DIR"/vmtest-golden/*.qcow2 2>/dev/null | head -n 1)
+GOLDEN_BASE=$(<"$GOLDEN_PATH_FILE")
 if [ -z "$GOLDEN_BASE" ]; then
-    echo "❌ Error: no baked golden image found"
+    echo "Error: test-vm did not return a golden image path" >&2
+    exit 1
+fi
+if [ ! -f "$GOLDEN_BASE" ]; then
+    printf 'Error: baked golden image not found at %s\n' "$GOLDEN_BASE" >&2
     exit 1
 fi
 

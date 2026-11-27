@@ -168,7 +168,7 @@ type InstallChecks struct {
 // InstallCheck verifies a single file assertion.
 type InstallCheck struct {
 	Path string // io/fs-relative, e.g. "etc/hostname"
-	Want string // substring the file must contain
+	Want string // expected value, interpreted according to Path
 }
 
 // AssertInstall asserts the autoinstall actually succeeded on the installed
@@ -204,15 +204,54 @@ func AssertInstall(d InstalledDisk, checks InstallChecks) error {
 		{Path: "etc/hostname", Want: checks.Hostname},
 		{Path: "etc/locale.conf", Want: "LANG="},
 		{Path: "etc/passwd", Want: checks.User},
-		{Path: "var/lib/dpkg/status", Want: "Package: openssh-server"},
+		{Path: "var/lib/dpkg/status", Want: "openssh-server"},
 	}
 	for _, fc := range files {
 		b, err := d.ReadFile(ext, fc.Path)
 		if err != nil {
 			return fmt.Errorf("%s: %w", fc.Path, err)
 		}
-		if !strings.Contains(string(b), fc.Want) {
-			return fmt.Errorf("%s does not contain %q", fc.Path, fc.Want)
+		contents := string(b)
+		var matches bool
+		switch fc.Path {
+		case "etc/hostname":
+			matches = strings.TrimSpace(contents) == fc.Want
+		case "etc/passwd":
+			for line := range strings.SplitSeq(contents, "\n") {
+				if user, _, ok := strings.Cut(line, ":"); ok && user == fc.Want {
+					matches = true
+					break
+				}
+			}
+		case "var/lib/dpkg/status":
+			// Package and Status must match within the same control stanza.
+			for stanza := range strings.SplitSeq(strings.ReplaceAll(contents, "\r\n", "\n"), "\n\n") {
+				var pkg, status string
+				for line := range strings.SplitSeq(stanza, "\n") {
+					field, value, ok := strings.Cut(line, ":")
+					if !ok {
+						continue
+					}
+					switch field {
+					case "Package":
+						pkg = strings.TrimSpace(value)
+					case "Status":
+						status = strings.TrimSpace(value)
+					}
+				}
+				if pkg == fc.Want && status == "install ok installed" {
+					matches = true
+					break
+				}
+			}
+			if !matches {
+				return fmt.Errorf("%s: package %q must have Status: install ok installed", fc.Path, fc.Want)
+			}
+		default:
+			matches = strings.Contains(contents, fc.Want)
+		}
+		if !matches {
+			return fmt.Errorf("%s does not match %q", fc.Path, fc.Want)
 		}
 	}
 	return nil

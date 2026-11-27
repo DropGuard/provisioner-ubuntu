@@ -2,19 +2,10 @@ package vmtest
 
 import (
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 )
-
-// testISO is the local Ubuntu desktop ISO for the repack integration test.
-// Inject at test time via the UBUNTU_ISO env var (dependency injection); it
-// falls back to a neutral path and the test skips when the file is absent.
-var testISO = func() string {
-	if p := os.Getenv("UBUNTU_ISO"); p != "" {
-		return p
-	}
-	return "/tmp/ubuntu-26.04-desktop-amd64.iso"
-}()
 
 // TestParseXorrisoReport is ISO-free: it feeds parseXorrisoReport a realistic
 // `-report_el_torito as_mkisofs` transcript and checks every field, including
@@ -64,36 +55,43 @@ func TestParseXorrisoReport(t *testing.T) {
 	}
 }
 
-// TestDeriveXorrisoParams verifies we can read the boot parameters from the
-// real Ubuntu desktop ISO (the same ones the original was built with), so the
-// repack produces a valid boot structure across point releases.
+// TestDeriveXorrisoParams reads boot parameters from the real Ubuntu desktop
+// ISO explicitly selected by UBUNTU_ISO. Assertions are release-independent;
+// TestParseXorrisoReport above checks exact values from a fixed transcript.
 func TestDeriveXorrisoParams(t *testing.T) {
+	testISO := os.Getenv("UBUNTU_ISO")
+	if testISO == "" {
+		t.Skip("set UBUNTU_ISO to explicitly select an ISO for this integration test")
+	}
 	if _, err := os.Stat(testISO); err != nil {
-		t.Skipf("ISO %s not present", testISO)
+		t.Fatalf("UBUNTU_ISO %q: %v", testISO, err)
+	}
+	if _, err := exec.LookPath("xorriso"); err != nil {
+		t.Fatalf("UBUNTU_ISO is set, but this integration test requires xorriso in PATH: %v", err)
 	}
 	p, err := deriveXorrisoParams(testISO)
 	if err != nil {
 		t.Fatalf("deriveXorrisoParams: %v", err)
 	}
-	for _, tc := range []struct{ name, got, want string }{
-		{"vol", p.vol, "Ubuntu 26.04 amd64"},
-		{"modDate", p.modDate, "2026042302185100"},
-		{"eltoritoImg", p.eltoritoImg, "/boot/grub/i386-pc/eltorito.img"},
-		{"eltoritoBLS", p.eltoritoBLS, "4"},
-		{"efiBLS", p.efiBLS, "10296"},
-		{"isoMBR", p.isoMBR, "a2a0d0ebe5b9334487c068b6b72699c7"},
+	for _, tc := range []struct{ name, got string }{
+		{"vol", p.vol},
+		{"modDate", p.modDate},
+		{"eltoritoImg", p.eltoritoImg},
+		{"eltoritoBLS", p.eltoritoBLS},
+		{"efiBLS", p.efiBLS},
+		{"isoMBR", p.isoMBR},
 	} {
-		if tc.got != tc.want {
-			t.Errorf("%s = %q, want %q", tc.name, tc.got, tc.want)
+		if tc.got == "" {
+			t.Errorf("%s is empty", tc.name)
 		}
 	}
-	if !strings.Contains(p.grub2Mbr, "--interval:local_fs:0s-15s") {
+	if !strings.HasPrefix(p.grub2Mbr, "--interval:local_fs:") {
 		t.Errorf("grub2Mbr unexpected: %q", p.grub2Mbr)
 	}
 	if len(p.appendUUID) != 32 {
 		t.Errorf("appendUUID unexpected: %q", p.appendUUID)
 	}
-	if !strings.Contains(p.appendInterval, "--interval:local_fs:12721412d-12731707d") {
+	if !strings.HasPrefix(p.appendInterval, "--interval:local_fs:") {
 		t.Errorf("appendInterval unexpected: %q", p.appendInterval)
 	}
 }

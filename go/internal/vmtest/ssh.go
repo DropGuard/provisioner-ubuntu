@@ -3,6 +3,7 @@ package vmtest
 import (
 	"context"
 	"fmt"
+	"net"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -25,15 +26,10 @@ var (
 	testSSHPassword = provconfig.DefaultPassword
 )
 
-// SetTestCredentials overrides the SSH identity used to reach test VMs.
-// Empty values keep the current defaults.
+// SetTestCredentials sets the validated SSH identity used to reach test VMs.
 func SetTestCredentials(user, password string) {
-	if user != "" {
-		testSSHUser = user
-	}
-	if password != "" {
-		testSSHPassword = password
-	}
+	testSSHUser = user
+	testSSHPassword = password
 }
 
 // TestCredentials returns the identity in effect — for callers that must embed
@@ -62,13 +58,35 @@ func waitForSSH(port int, timeout time.Duration) (*ssh.Client, error) {
 	cfg := sshConfig()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	deadline, _ := ctx.Deadline()
+	dialer := net.Dialer{Timeout: cfg.Timeout}
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	var lastErr error
 	for {
-		c, err := ssh.Dial("tcp", addr, cfg)
+		// Bound each TCP connection and handshake by the attempt timeout and
+		// the overall deadline, including a peer that accepts TCP but stalls.
+		attemptDeadline := time.Now().Add(cfg.Timeout)
+		if deadline.Before(attemptDeadline) {
+			attemptDeadline = deadline
+		}
+		conn, err := dialer.DialContext(ctx, "tcp", addr)
 		if err == nil {
-			return c, nil
+			if err = conn.SetDeadline(attemptDeadline); err == nil {
+				sshConn, chans, reqs, handshakeErr := ssh.NewClientConn(conn, addr, cfg)
+				err = handshakeErr
+				if err == nil {
+					client := ssh.NewClient(sshConn, chans, reqs)
+					if err = ctx.Err(); err == nil {
+						err = conn.SetDeadline(time.Time{})
+					}
+					if err == nil {
+						return client, nil
+					}
+					client.Close()
+				}
+			}
+			conn.Close()
 		}
 		lastErr = err
 		select {
@@ -80,27 +98,40 @@ func waitForSSH(port int, timeout time.Duration) (*ssh.Client, error) {
 }
 
 // SshRun runs cmd inside the guest via SSH and returns combined stdout+stderr.
-// The returned error is non-nil if the remote command exited non-zero or the
-// deadline elapsed.
-func SshRun(client *ssh.Client, cmd string, timeout time.Duration) (string, error) {
+// The timeout includes session creation and command execution. On timeout the
+// client is closed to unblock SSH requests, so it cannot be reused; callers
+// should not run concurrent commands on the same client. Remote exit errors
+// are returned unchanged when the deadline has not elapsed.
+func SshRun(client *ssh.Client, cmd string, timeout time.Duration) (output string, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	closed := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		client.Close()
+		close(closed)
+	})
+	defer func() {
+		// Join an in-flight close before returning, rather than leaving a
+		// blocked NewSession/CombinedOutput request in a detached goroutine.
+		stopped := stop()
+		if !stopped {
+			<-closed
+		}
+		if ctx.Err() != nil {
+			if stopped {
+				client.Close()
+			}
+			err = fmt.Errorf("ssh command %q timed out after %v: %w", cmd, timeout, ctx.Err())
+		}
+	}()
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
 	sess, err := client.NewSession()
 	if err != nil {
 		return "", fmt.Errorf("ssh session: %w", err)
 	}
 	defer sess.Close()
-	type result struct {
-		out []byte
-		err error
-	}
-	ch := make(chan result, 1)
-	go func() {
-		out, err := sess.CombinedOutput(cmd)
-		ch <- result{out, err}
-	}()
-	select {
-	case r := <-ch:
-		return string(r.out), r.err
-	case <-time.After(timeout):
-		return "", fmt.Errorf("ssh command %q timed out after %v", cmd, timeout)
-	}
+	out, err := sess.CombinedOutput(cmd)
+	return string(out), err
 }

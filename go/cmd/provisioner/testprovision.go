@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -246,19 +247,16 @@ exit 1
 `, strings.ReplaceAll(username, "'", `'\''`), attempts, attempts)
 }
 
-// payloadFingerprint hashes the provision payload sources (ansible/, config/,
-// dotfiles/, scripts/ — paths, modes and contents) into a short key. It names
-// the cached provisioned snapshot: any payload change invalidates the cache.
-// payloadFingerprint hashes the effective config and (path, mode, size, mtime) of every file under the
-// Payload source dirs. Stat-only: any real change to contents/permissions/additions
-// makes the fingerprint move without reading file bytes — O(stat) replaces O(bytes).
+// payloadFingerprint hashes the effective config and provision payload sources
+// (ansible/, config/, dotfiles/, scripts/ — paths, modes and contents). The key
+// names the cached provisioned snapshot; timestamps do not affect it.
 func payloadFingerprint(repo string, config provconfig.Config) (string, error) {
 	h := sha256.New()
 	configData, err := config.YAML()
 	if err != nil {
 		return "", fmt.Errorf("fingerprint provisioner config: %w", err)
 	}
-	h.Write(configData)
+	fmt.Fprintf(h, "config %x\n", sha256.Sum256(configData))
 	for _, dir := range []string{"ansible", "config", "dotfiles", "scripts"} {
 		root := filepath.Join(repo, dir)
 		if _, err := os.Stat(root); os.IsNotExist(err) {
@@ -268,14 +266,24 @@ func payloadFingerprint(repo string, config provconfig.Config) (string, error) {
 			if err != nil {
 				return err
 			}
-			if info.IsDir() {
-				return nil
-			}
 			rel, err := filepath.Rel(repo, path)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(h, "%s|%o|%d|%d\n", rel, info.Mode().Perm(), info.Size(), info.ModTime().UnixNano())
+			if info.IsDir() {
+				fmt.Fprintf(h, "dir %q %o\n", rel, info.Mode().Perm())
+				return nil
+			}
+			file, err := os.Open(path)
+			if err != nil {
+				return err
+			}
+			defer file.Close()
+			contents := sha256.New()
+			if _, err := io.Copy(contents, file); err != nil {
+				return err
+			}
+			fmt.Fprintf(h, "file %q %o %x\n", rel, info.Mode().Perm(), contents.Sum(nil))
 			return nil
 		})
 		if err != nil {
@@ -427,8 +435,8 @@ func fetchSubscriptionBody(repo string) []byte {
 // waitProvisionDone polls the first-boot.service state (a RemainAfterExit
 // oneshot) until it leaves the running states — "active" (finished), "inactive"
 // or "failed" — so the assertion runs against the provisioned system.
-// systemctl exits non-zero for non-active states, so the output is read
-// regardless of SshRun's error.
+// systemctl exits non-zero for non-active states, so remote exit errors still
+// allow reading the state; transport and timeout errors stop the wait.
 //
 // It is NOT a black box: every progressInterval it prints the elapsed wait and
 // the last ansible TASK seen in the console log, so a hung provision (e.g. apt
@@ -439,7 +447,11 @@ func waitProvisionDone(client *ssh.Client, timeout, progressInterval time.Durati
 	nextProgress := time.Now()
 	var lastTask string
 	for time.Now().Before(deadline) {
-		out, _ := vmtest.SshRun(client, "systemctl is-active first-boot.service", 10*time.Second)
+		out, runErr := vmtest.SshRun(client, "systemctl is-active first-boot.service", 10*time.Second)
+		var exitErr *ssh.ExitError
+		if runErr != nil && !errors.As(runErr, &exitErr) {
+			return "", fmt.Errorf("read first-boot.service state: %w", runErr)
+		}
 		state := strings.TrimSpace(out)
 		finished, err := provisionStateFinished(state)
 		if err != nil {
@@ -455,7 +467,10 @@ func waitProvisionDone(client *ssh.Client, timeout, progressInterval time.Durati
 			if cur != lastTask {
 				lastTask = cur
 			}
-			aptLog, _ := vmtest.SshRun(client, "tail -n 1 /var/log/apt/term.log 2>/dev/null || true", 5*time.Second)
+			aptLog, err := vmtest.SshRun(client, "tail -n 1 /var/log/apt/term.log 2>/dev/null || true", 5*time.Second)
+			if err != nil {
+				return "", fmt.Errorf("read provision progress: %w", err)
+			}
 			aptLog = strings.TrimSpace(aptLog)
 			if aptLog != "" {
 				aptLog = " | apt: " + aptLog

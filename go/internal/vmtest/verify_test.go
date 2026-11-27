@@ -11,13 +11,16 @@ import (
 	"github.com/diskfs/go-diskfs/filesystem"
 )
 
-// TestVerifierInstalledDisk runs against a real autoinstall output qcow2 if one
-// is present (produced by the VM integration test). It exercises the full
-// pure-Go verifier -> AssertInstall path against a real installed system.
+// TestVerifierInstalledDisk runs against the real autoinstall output qcow2
+// explicitly selected by VMTEST_QCOW2. It exercises the full pure-Go verifier
+// -> AssertInstall path against a real installed system without booting a VM.
 func TestVerifierInstalledDisk(t *testing.T) {
-	const disk = "/home/dailyuser/vmtest-repack/target.qcow2"
+	disk := os.Getenv("VMTEST_QCOW2")
+	if disk == "" {
+		t.Skip("set VMTEST_QCOW2 to explicitly select an installed disk for this integration test")
+	}
 	if _, err := os.Stat(disk); err != nil {
-		t.Skipf("installed disk %s not present (run the VM test first)", disk)
+		t.Fatalf("VMTEST_QCOW2 %q: %v", disk, err)
 	}
 	v, err := OpenVerifier(disk)
 	if err != nil {

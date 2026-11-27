@@ -18,12 +18,24 @@ import (
 
 func testvmCmd() *cobra.Command {
 	var iso, work, target, payload, serial, aptProxy, cacheDir, configFile string
+	var goldenPathFile string
 	var timeout time.Duration
 	var repackOnly, golden bool
 	cmd := &cobra.Command{
 		Use:   "test-vm",
 		Short: "Validate the autoinstall config end-to-end in a KVM VM",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if golden && repackOnly {
+				return fmt.Errorf("--golden and --repack-only cannot be used together")
+			}
+			if cmd.Flags().Changed("golden-path-file") {
+				if !golden {
+					return fmt.Errorf("--golden-path-file requires --golden")
+				}
+				if goldenPathFile == "" {
+					return fmt.Errorf("--golden-path-file must not be empty")
+				}
+			}
 			// Identity (SSH credentials) comes from config/provisioner.yaml so
 			// the ISO build and the test harness can't drift apart.
 			pc, err := provconfig.Load(configFile)
@@ -61,7 +73,7 @@ func testvmCmd() *cobra.Command {
 				cached := vmtest.GoldenImagePath(cacheDir, hash, version)
 				if vmtest.GoldenImageCached(cacheDir, hash, version) {
 					fmt.Printf("golden image cached: %s (%d bytes)\n", cached, fileSize(cached))
-					return nil
+					return writeGoldenPathFile(goldenPathFile, cached)
 				}
 				fmt.Printf("building golden image (this will take ~10 min)...\n")
 				if timeout == 0 {
@@ -94,7 +106,7 @@ func testvmCmd() *cobra.Command {
 					return fmt.Errorf("cache golden: %w", err)
 				}
 				fmt.Printf("golden image cached: %s (%d bytes)\n", cached, fileSize(cached))
-				return nil
+				return writeGoldenPathFile(goldenPathFile, cached)
 			}
 
 			// Default() is the production shape: no test packages, no SSH
@@ -149,10 +161,26 @@ func testvmCmd() *cobra.Command {
 	cmd.Flags().StringVar(&aptProxy, "apt-proxy", "", "apt proxy for the install (e.g. http://10.0.2.2:3142 for host apt-cacher-ng)")
 	cmd.Flags().BoolVar(&repackOnly, "repack-only", false, "build the repacked ISO and stop (no VM)")
 	cmd.Flags().BoolVar(&golden, "golden", false, "build the cached golden base image (minimal install, Stage 1 Base)")
+	cmd.Flags().StringVar(&goldenPathFile, "golden-path-file", "", "write the absolute golden image path to this file (requires --golden)")
 	cmd.Flags().StringVar(&configFile, "config", "", "provisioner config file path (default: config/provisioner.yaml)")
 	_ = cmd.MarkFlagRequired("iso")
 	_ = cmd.MarkFlagRequired("cache-dir")
 	return cmd
+}
+
+// writeGoldenPathFile publishes the selected image separately from progress logs.
+func writeGoldenPathFile(pathFile, goldenPath string) error {
+	if pathFile == "" {
+		return nil
+	}
+	absolutePath, err := filepath.Abs(goldenPath)
+	if err != nil {
+		return fmt.Errorf("resolve golden image path: %w", err)
+	}
+	if err := os.WriteFile(pathFile, []byte(absolutePath+"\n"), 0o600); err != nil {
+		return fmt.Errorf("write golden path file %q: %w", pathFile, err)
+	}
+	return nil
 }
 
 // applyProvConfig retargets an autoinstall config to config/provisioner.yaml:
