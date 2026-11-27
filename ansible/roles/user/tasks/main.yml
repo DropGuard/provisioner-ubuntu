@@ -62,9 +62,28 @@
       # -------------------------------
 
 - name: Sync dotfiles via GNU Stow
-  ansible.builtin.shell: stow --restow --adopt --target="/home/{{ target_user }}" dotfiles
+  ansible.builtin.shell: stow --restow --adopt --no-folding --target="/home/{{ target_user }}" dotfiles
   args:
     chdir: "{{ playbook_dir | dirname }}"
+
+- name: Locate the Obsidian desktop entry
+  ansible.builtin.stat:
+    path: "/home/{{ target_user }}/.local/share/applications/obsidian.desktop"
+    follow: true
+  register: obsidian_desktop
+
+- name: Set Obsidian as default URI handler
+  ansible.builtin.shell: |
+    current="$(xdg-mime query default x-scheme-handler/obsidian)" || exit $?
+    if [ "$current" != "obsidian.desktop" ]; then
+      xdg-mime default obsidian.desktop x-scheme-handler/obsidian || exit $?
+      echo changed
+    fi
+  environment:
+    HOME: "/home/{{ target_user }}"
+  register: mime_obsidian
+  changed_when: "'changed' in mime_obsidian.stdout"
+  when: obsidian_desktop.stat.exists
 
 - name: Ensure user timer target directory exists
   ansible.builtin.file:

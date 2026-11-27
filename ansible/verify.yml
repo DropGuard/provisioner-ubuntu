@@ -56,6 +56,29 @@
       register: shell_login
       changed_when: false
 
+    - name: Verify Obsidian executable is installed
+      ansible.builtin.stat:
+        path: /opt/Obsidian/obsidian
+      register: obsidian_executable
+      failed_when: not obsidian_executable.stat.exists or not obsidian_executable.stat.executable
+
+    - name: Verify Obsidian desktop launcher exists
+      ansible.builtin.stat:
+        path: "/home/{{ target_user }}/.local/share/applications/obsidian.desktop"
+        follow: true
+      register: obsidian_desktop
+      failed_when: not obsidian_desktop.stat.exists
+
+    - name: Verify Obsidian URI handler
+      ansible.builtin.command: xdg-mime query default x-scheme-handler/obsidian
+      become: true
+      become_user: "{{ target_user }}"
+      environment:
+        HOME: "/home/{{ target_user }}"
+      register: obsidian_uri_default
+      changed_when: false
+      failed_when: obsidian_uri_default.rc != 0 or obsidian_uri_default.stdout | trim != "obsidian.desktop"
+
     - name: Verify Flatpak subsystem
       ansible.builtin.command: flatpak list
       register: flatpak_out

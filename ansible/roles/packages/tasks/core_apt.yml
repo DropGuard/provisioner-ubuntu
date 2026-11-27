@@ -26,6 +26,86 @@
       - enpass
     state: present
 
+- name: Look up the latest Obsidian release
+  ansible.builtin.uri:
+    url: https://api.github.com/repos/obsidianmd/obsidian-releases/releases/latest
+    method: GET
+    return_content: true
+    status_code: 200
+    headers:
+      Accept: application/vnd.github+json
+  register: obsidian_release
+  changed_when: false
+
+- name: Require amd64 for the Obsidian package
+  ansible.builtin.assert:
+    that:
+      - ansible_architecture == "x86_64"
+    fail_msg: "The official Obsidian Debian package is available for amd64 only."
+
+- name: Select official amd64 Obsidian release assets
+  ansible.builtin.set_fact:
+    obsidian_deb_assets: "{{ obsidian_release.json.assets | selectattr('name', 'match', '^obsidian_[0-9.]+_amd64[.]deb$') | list }}"
+
+- name: Require an official amd64 Obsidian release asset
+  ansible.builtin.assert:
+    that:
+      - obsidian_deb_assets | length > 0
+    fail_msg: "The latest official Obsidian release has no matching amd64 Debian package."
+
+- name: Read installed Obsidian package state and version
+  ansible.builtin.command:
+    expand_argument_vars: false
+    argv:
+      - dpkg-query
+      - --show
+      - '--showformat=${db:Status-Status}\n${Version}'
+      - obsidian
+  register: obsidian_installed
+  changed_when: false
+  failed_when: obsidian_installed.rc not in [0, 1]
+
+- name: Check whether installed Obsidian is current or newer
+  ansible.builtin.command:
+    argv:
+      - dpkg
+      - --compare-versions
+      - "{{ obsidian_installed.stdout_lines[1] }}"
+      - ge
+      - "{{ (obsidian_deb_assets | first).name.split('_')[1] }}"
+  register: obsidian_version_current
+  changed_when: false
+  failed_when: obsidian_version_current.rc not in [0, 1]
+  when:
+    - obsidian_installed.rc == 0
+    - obsidian_installed.stdout_lines[0] == 'installed'
+
+- name: Install Obsidian from the official Debian package
+  when: obsidian_version_current is skipped or obsidian_version_current.rc == 1
+  block:
+    - name: Create temporary Obsidian package directory
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: obsidian
+      register: obsidian_package_dir
+
+    - name: Download latest Obsidian Debian package
+      ansible.builtin.get_url:
+        url: "{{ (obsidian_deb_assets | first).browser_download_url }}"
+        dest: "{{ obsidian_package_dir.path }}/obsidian.deb"
+        mode: '0644'
+
+    - name: Install Obsidian package
+      ansible.builtin.apt:
+        deb: "{{ obsidian_package_dir.path }}/obsidian.deb"
+        state: present
+  always:
+    - name: Remove temporary Obsidian package directory
+      ansible.builtin.file:
+        path: "{{ obsidian_package_dir.path }}"
+        state: absent
+      when: obsidian_package_dir is defined and obsidian_package_dir.path is defined
+
 - name: Install minimal KDE desktop
   ansible.builtin.apt:
     name:

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Obsidian
+Exec=/opt/Obsidian/obsidian --ozone-platform-hint=auto --enable-wayland-ime %U
+Terminal=false
+Type=Application
+Icon=obsidian
+StartupWMClass=obsidian
+MimeType=x-scheme-handler/obsidian;
+Categories=Office;

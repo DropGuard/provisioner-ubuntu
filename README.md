@@ -97,6 +97,7 @@ sudo ansible-playbook -c local /usr/local/share/provisioner-ubuntu/ansible/main.
 
 - The example uses username **dailyuser** and password `1`; both can be changed in `identity` in `config/provisioner.yaml` before building the installation media. These are configurable defaults, not enforced credentials.
 - **Auto-login** is enabled via **SDDM** into KDE Plasma Wayland
+- **Obsidian** is installed from the latest official amd64 Debian release; reruns keep an already installed same or newer version without downloading it again. The user launcher enables Wayland IME support and handles `obsidian://` links.
 - **sudo** still requires the password
 - **No disk encryption** — single-user desktop setup
 
