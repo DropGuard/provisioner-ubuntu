@@ -1,5 +1,5 @@
 ---
-- name: Configure global Git defaults
+- name: Configure global Git settings
   community.general.git_config:
     name: "{{ item.name }}"
     scope: global
@@ -7,13 +7,6 @@
   loop:
     - { name: 'init.defaultBranch', value: 'main' }
     - { name: 'pull.rebase', value: 'false' }
-
-- name: Configure Git identity
-  community.general.git_config:
-    name: "{{ item.name }}"
-    scope: global
-    value: "{{ item.value }}"
-  loop:
     - { name: 'user.name', value: "{{ identity.git_name }}" }
     - { name: 'user.email', value: "{{ identity.git_email }}" }
   when: item.value != ''

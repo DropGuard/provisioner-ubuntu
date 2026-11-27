@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -59,7 +58,7 @@ func TestLoadAndRenderPartialConfig(test *testing.T) {
 		test.Fatal(err)
 	}
 	var rendered Config
-	if err := yaml.Unmarshal(data, &rendered); err != nil || !reflect.DeepEqual(config, rendered) {
+	if err := yaml.Unmarshal(data, &rendered); err != nil || config != rendered {
 		test.Fatalf("effective config did not round-trip: %v", err)
 	}
 }
