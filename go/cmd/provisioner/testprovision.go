@@ -47,6 +47,16 @@ func testProvisionCmd() *cobra.Command {
 			if pc.Identity.Password == "" {
 				return fmt.Errorf("config: identity.password is required")
 			}
+			if pc.Serial == "" {
+				return fmt.Errorf("config: serial is required")
+			}
+			if repo == "" {
+				repo = pc.Repo
+			}
+			if repo == "" {
+				repo = "."
+			}
+			pc.Repo = repo
 			vmtest.SetTestCredentials(username, pc.Identity.Password)
 			if work == "" {
 				work = filepath.Join(cacheDir, "vmtest-provision")
@@ -115,7 +125,7 @@ func testProvisionCmd() *cobra.Command {
 				bootTimeout = timeout
 			}
 			sess, err := vmtest.BootReady(vmtest.BootOptions{
-				Disk: overlay, WorkDir: work, Timeout: bootTimeout, Seed: payloadISO,
+				Disk: overlay, WorkDir: work, Serial: pc.Serial, Timeout: bootTimeout, Seed: payloadISO,
 			})
 			if err != nil {
 				return err
@@ -143,14 +153,14 @@ func testProvisionCmd() *cobra.Command {
 					fmt.Printf("ansible failure/recap summary (boot-console.log):\n%s\n", failCtx)
 				}
 				if state == "failed" {
-					return fmt.Errorf("first-boot.service FAILED — provision did not complete\ndebug: %s", debugBootHint(overlay, work))
+					return fmt.Errorf("first-boot.service FAILED — provision did not complete\ndebug: %s", debugBootHint(overlay, work, pc.Serial))
 				}
 
 				// Assert SDDM and an active local graphical session, allowing startup time.
 				fmt.Println("asserting desktop graphical session autologin...")
 				desktopCheckCmd := desktopCheckCommand(username, 30)
 				if out, err := vmtest.SshRun(sess.SSH, desktopCheckCmd, 70*time.Second); err != nil {
-					return fmt.Errorf("desktop autologin assertion FAILED: %w\n%s\ndebug: %s", err, out, debugBootHint(overlay, work))
+					return fmt.Errorf("desktop autologin assertion FAILED: %w\n%s\ndebug: %s", err, out, debugBootHint(overlay, work, pc.Serial))
 				}
 
 				// Assert developer terminal environment: the target user must be able to resolve mise-managed toolchains both interactively and at login/desktop
@@ -171,7 +181,7 @@ bash --login -c "which java mvn node" >/dev/null
 echo "DEVELOPER_ENV_OK"
 `
 				if out, err := vmtest.SshRun(sess.SSH, envCheckCmd, 30*time.Second); err != nil || !strings.Contains(out, "DEVELOPER_ENV_OK") {
-					return fmt.Errorf("developer environment assertion FAILED: %w\n%s\ndebug: %s", err, out, debugBootHint(overlay, work))
+					return fmt.Errorf("developer environment assertion FAILED: %w\n%s\ndebug: %s", err, out, debugBootHint(overlay, work, pc.Serial))
 				}
 
 			} else {
@@ -187,7 +197,7 @@ echo "DEVELOPER_ENV_OK"
 			out, err := vmtest.SshRun(sess.SSH, check, checkTimeout)
 			fmt.Printf("guest check result:\n%s\n", out)
 			if err != nil {
-				return fmt.Errorf("ssh: %w\n%s\ndebug: %s", err, out, debugBootHint(overlay, work))
+				return fmt.Errorf("ssh: %w\n%s\ndebug: %s", err, out, debugBootHint(overlay, work, pc.Serial))
 			}
 			// After check passes, flatten the overlay into a cached provisioned
 			// snapshot keyed by payload fingerprint (the slow run becomes the asset:
@@ -212,7 +222,7 @@ echo "DEVELOPER_ENV_OK"
 		},
 	}
 	cmd.Flags().StringVar(&base, "base", "", "base qcow2 (golden image; optional with --check-only, which reuses the cached provisioned snapshot)")
-	cmd.Flags().StringVar(&repo, "repo", ".", "repo root containing scripts/, config/, dotfiles/")
+	cmd.Flags().StringVar(&repo, "repo", "", "repo root containing scripts/, config/, dotfiles/ (default from config, then .)")
 	cmd.Flags().StringVar(&work, "work", "", "scratch dir (default $cache-dir/vmtest-provision)")
 	cmd.Flags().StringVar(&cacheDir, "cache-dir", "", "root cache dir (required)")
 	cmd.Flags().StringVar(&check, "check", "", "shell command to run in the guest (default: list provision payload)")
@@ -357,9 +367,8 @@ func consoleFailures(logPath string) string {
 // overlay for interactive inspection, using the same credentials the harness
 // booted with. Flags mirror vmtest.BootReady so the session behaves like the
 // harness's.
-func debugBootHint(overlay, work string) string {
+func debugBootHint(overlay, work, serial string) string {
 	vars := filepath.Join(work, "debug.vars")
-	serial := provconfig.DefaultDiskSerial // target disk serial (storage.match.serial)
 	user, pass := vmtest.TestCredentials()
 	netdev := strings.Join(vmtest.NetdevArgs(), " ")
 	return fmt.Sprintf(`overlay kept at %s, to reopen an interactive session:

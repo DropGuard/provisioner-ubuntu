@@ -75,6 +75,8 @@ go run ./cmd/provisioner test-provision --base /path/to/golden.qcow2 --cache-dir
 
 `scripts/run-tests.sh` chains both stages using the exact golden path reported through `test-vm --golden-path-file`, not the newest file in the cache. `--golden` and `--repack-only` cannot be combined; the latter never starts a VM.
 
+`test-vm` uses the configured `iso` unless `--iso` overrides it. `test-provision` uses the configured `repo` unless `--repo` overrides it (falling back to `.`), and boots with the configured `serial`. Golden cache keys include the effective serial, identity, SSH key, APT mirror and install proxy; older keys are not reused. To verify an installed image without booting it, run `go run ./cmd/provisioner verify-disk --disk /path/to/installed.qcow2 --config /path/to/provisioner.yaml`; it checks the configured username and hostname without requiring a password.
+
 ---
 
 ## Re-running & Granular Maintenance

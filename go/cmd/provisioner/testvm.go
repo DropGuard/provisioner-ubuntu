@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,6 +41,12 @@ func testvmCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if iso == "" {
+				iso = pc.ISO
+			}
+			if iso == "" {
+				return fmt.Errorf("ISO is required: set iso in config or pass --iso")
+			}
 			if serial == "" {
 				serial = pc.Serial
 			}
@@ -51,7 +56,7 @@ func testvmCmd() *cobra.Command {
 			if golden {
 				cfg = autoinstall.Golden()
 			}
-			if err := applyProvConfig(&cfg, pc); err != nil {
+			if err := cfg.ApplyProvConfig(pc); err != nil {
 				return err
 			}
 			vmtest.SetTestCredentials(pc.Identity.Username, pc.Identity.Password)
@@ -63,13 +68,13 @@ func testvmCmd() *cobra.Command {
 				work = filepath.Join(cacheDir, "vmtest-work")
 			}
 
-			// Golden mode: minimal install, cached by ISO hash.
+			// Golden mode: minimal install, cached by ISO and effective settings.
 			if golden {
 				hash, err := vmtest.FileSha256(iso)
 				if err != nil {
 					return fmt.Errorf("hash ISO: %w", err)
 				}
-				version := goldenCacheVersion(pc)
+				version := goldenCacheVersion(pc, aptProxy)
 				cached := vmtest.GoldenImagePath(cacheDir, hash, version)
 				if vmtest.GoldenImageCached(cacheDir, hash, version) {
 					fmt.Printf("golden image cached: %s (%d bytes)\n", cached, fileSize(cached))
@@ -151,7 +156,7 @@ func testvmCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&iso, "iso", "", "original Ubuntu desktop ISO (required)")
+	cmd.Flags().StringVar(&iso, "iso", "", "original Ubuntu ISO (default from config)")
 	cmd.Flags().StringVar(&work, "work", "", "scratch dir (default $cache-dir/vmtest-work)")
 	cmd.Flags().StringVar(&cacheDir, "cache-dir", "", "root cache dir (required)")
 	cmd.Flags().StringVar(&target, "target", "", "qcow2 target (default $work/target.qcow2)")
@@ -163,7 +168,6 @@ func testvmCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&golden, "golden", false, "build the cached golden base image (minimal install, Stage 1 Base)")
 	cmd.Flags().StringVar(&goldenPathFile, "golden-path-file", "", "write the absolute golden image path to this file (requires --golden)")
 	cmd.Flags().StringVar(&configFile, "config", "", "provisioner config file path (default: config/provisioner.yaml)")
-	_ = cmd.MarkFlagRequired("iso")
 	_ = cmd.MarkFlagRequired("cache-dir")
 	return cmd
 }
@@ -183,24 +187,15 @@ func writeGoldenPathFile(pathFile, goldenPath string) error {
 	return nil
 }
 
-// applyProvConfig retargets an autoinstall config to config/provisioner.yaml:
-// username (including late-commands that reference it), plaintext password →
-// sha512-crypt hash for user-data, and apt mirror — so the VM install uses the
-// same mirror as a real provision instead of a hard-coded dual track.
-func applyProvConfig(c *autoinstall.Config, pc provconfig.Config) error {
-	return c.ApplyProvConfig(pc)
-}
-
-// goldenCacheVersion fingerprints the configured identity into the golden
-// cache version, so a username/password change forces a golden rebuild instead
-// of silently producing an image the SSH harness can't log into. Defaults
-// keep the plain version string (no cache invalidation).
-func goldenCacheVersion(pc provconfig.Config) string {
-	if pc.Identity.Username == provconfig.DefaultUsername && pc.Identity.Password == provconfig.DefaultPassword {
-		return autoinstall.GoldenVersion
+// goldenCacheVersion covers the effective base-install settings, excluding
+// unrelated host paths and Git identity. Quoting keeps field boundaries distinct.
+func goldenCacheVersion(pc provconfig.Config, aptProxy string) string {
+	settings := []string{
+		pc.Serial, pc.Identity.Username, pc.Identity.Password, pc.Identity.Hostname,
+		pc.Identity.SSHKey, pc.Network.AptMirror, aptProxy,
 	}
-	sum := sha256.Sum256([]byte(pc.Identity.Username + ":" + pc.Identity.Password))
-	return autoinstall.GoldenVersion + "-" + hex.EncodeToString(sum[:])[:8]
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%q", settings)))
+	return fmt.Sprintf("%s-%x", autoinstall.GoldenVersion, sum[:8])
 }
 
 func fileSize(path string) int64 {
