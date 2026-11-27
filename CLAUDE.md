@@ -10,12 +10,16 @@ An **Ubuntu desktop provisioning system** that automates fresh machine setup in 
 2. **provision (first boot)** — Runs once after install (systemd `first-boot.service` invoking `bootstrap.sh`): executes modular Ansible roles (`network`, `system`, `packages`, `desktop`, `dev_tools`, `user`), and automatically disables `first-boot.service` on finish.
 
 **Architecture split**:
-- **Go CLI (`cmd/provisioner`)**: Handles configuration generation (`config-gen`), bootable USB creation (`usb`), seed payload assembly (`build-payload`), and KVM snapshot test orchestration (`test-vm`, `test-e2e`, `test-provision`).
+- **Go CLI (`cmd/provisioner`)**: Handles configuration generation (`config-gen`), bootable USB creation (`usb`), seed payload assembly (`build-payload`), and KVM test orchestration (`test-vm`, `test-provision`).
 - **Ansible Playbooks (`ansible/`)**: Authoritative engine for first-boot provisioning, package installation, Wayland/NVIDIA configuration, font setup, and dotfile linking.
 
 Sibling project: `../provisioner/` (Windows provisioning tool, also Go).
 
 **Target scope:** personal, single-user Ubuntu desktops for day-to-day development — NOT servers or multi-user systems.
+
+## Working Conventions
+
+When implementation or refactoring is delegated for autonomous execution, make scoped local commits at sensible, verified milestones without asking for each commit. Preserve unrelated uncommitted work, and do not push unless requested.
 
 ## Build & Test
 
@@ -28,18 +32,19 @@ The Go module lives in `go/`:
 | `cd go && go vet ./...` | Vet |
 | `cd go && go run ./cmd/provisioner config-gen` | Render user-data + grub.cfg from the typed config |
 | `cd go && go run ./cmd/provisioner build-payload --out /tmp/payload --repo ..` | Assemble seed payload directory explicitly |
-| `cd go && go run ./cmd/provisioner test-vm --iso … --golden` | Validate autoinstall end-to-end in a KVM VM (no root) |
-| `cd go && go run ./cmd/provisioner test-e2e --iso …` | Quick golden-image assertions via SSH |
-| `cd go && go run ./cmd/provisioner test-provision --base golden.qcow2 --repo ..` | Run Ansible provisioning on golden snapshot and assert desktop session |
+| `cd go && go run ./cmd/provisioner test-vm --iso … --cache-dir … --golden` | Validate autoinstall in a KVM VM (no root) |
+| `cd go && go run ./cmd/provisioner test-provision --base golden.qcow2 --cache-dir … --repo ..` | Run Ansible provisioning on golden snapshot and assert desktop session |
 | `cd go && sudo go run ./cmd/provisioner usb --disk /dev/sdX` | Build a bootable autoinstall USB (auto-builds payload & reads config) |
 
 The autoinstall user-data is generated with **`gopkg.in/yaml.v3`** — never hand-templated YAML (a template produced invalid YAML for multi-line late-commands, leaving subiquity stuck in state WAITING).
+
+Configuration-consuming commands require a config file; copy `config/provisioner.example.yaml` or pass `--config`. Flags override the loaded values, and effective settings must reach both the generated seed and payload. `build-payload` publishes a full snapshot only into absent, empty, or tool-owned output; its ownership marker must not enter installation media. Ordinary tests do not discover local images: `UBUNTU_ISO` and `VMTEST_QCOW2` explicitly opt into artifact integration checks.
 
 ## Architecture
 
 ```
 go/
-  cmd/provisioner/        cobra CLI: config-gen / test-vm / test-e2e / test-provision / usb / build-payload
+  cmd/provisioner/        cobra CLI: config-gen / test-vm / test-provision / usb / build-payload
   internal/autoinstall/   typed config + user-data/grub.cfg generation (yaml.v3) + table tests
   internal/paths/         canonical paths on target system
   internal/payload/       nocloud seed payload builder
@@ -65,7 +70,6 @@ The seed payload (what lands in the ISO's `/nocloud/` or the USB's `/nocloud/`) 
 - **qemu `-kernel` direct boot does NOT trigger 26.04 desktop autoinstall** — it only engages through the ISO's EFI/grub path. The vmtest harness boots the repacked ISO via `-cdrom`.
 - **Pure-Go no-root disk verification**: `github.com/lima-vm/go-qcow2reader` exposes a qcow2 as an `io.ReaderAt`; adapt it to `fs.File` for go-diskfs `OpenBackend` to read GPT + modern ext4 directly. Paths are io/fs-relative (`etc/passwd`, not `/etc/passwd`). go-diskfs does NOT read the qcow2 container itself — you must go through go-qcow2reader.
 - **`xorriso -indev ISO -report_el_torito as_mkisofs`** gives the original's boot parameters; reuse them (strip the `'...'` quoting from interval paths — an absolute+quoted path fails to open). Use `-e '--interval:appended_partition_2:all::'` (symbolic), not the resolved form.
-- **First-boot provision runs Before=systemd-user-sessions**, so dailyuser's session D-Bus isn't up — the fcitx5 phase degrades gracefully (env/autostart written; pinyin group may need a re-run after login).
 
 ## Key Design Decisions
 
@@ -76,4 +80,4 @@ The seed payload (what lands in the ISO's `/nocloud/` or the USB's `/nocloud/`) 
 - **Haruna physical copy** — stateful media player configs are isolated via physical seed copy to prevent local playback history from polluting the Git tree.
 - **Self-disabling first-boot service** — `first-boot.service` is automatically disabled in `ansible/main.yml` `post_tasks` on successful delivery to prevent reboot delays.
 - **No LUKS** — single-user desktop scope.
-- **Password "1" + SDDM auto-login** — auto-login into KDE Plasma Wayland, sudo still needs the password.
+- **Configurable identity + SDDM auto-login** — the example password is "1", not an enforced credential; users can change it in `config/provisioner.yaml`. Auto-login enters KDE Plasma Wayland; sudo still needs the configured password.

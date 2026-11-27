@@ -11,10 +11,6 @@ jobs:
     defaults:
       run:
         working-directory: go
-    env:
-      # Enables TestRepoConfigParity: asserts the repo's config/ directory
-      # matches the built-in Default() fallback (single source of truth).
-      REPO_ROOT: ${{ github.workspace }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6

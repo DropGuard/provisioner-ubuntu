@@ -22,9 +22,9 @@ Zero-interaction desktop setup from bare metal, powered by **cloud-init autoinst
 
 ## Usage
 
-### 1. Customize (optional)
+### 1. Configure
 
-* **Target SSD & USB configuration**: Copy `config/provisioner.example.yaml` to `config/provisioner.yaml` and set your USB device and target SSD serial (see the comments in the file)
+* **Installation configuration**: Copy `config/provisioner.example.yaml` to `config/provisioner.yaml` and set your USB device and target SSD serial. The username, password, hostname and other settings are configurable there (see the comments in the file). An explicit `--config` path must exist; missing configuration is an error.
 * **Language runtimes**: Edit `config/mise.toml` (Node, Python, Go, Rust, etc.)
 * **Dotfiles**: Drop your config files into `dotfiles/` (mirrors `$HOME`)
 
@@ -39,7 +39,9 @@ sudo go run ./cmd/provisioner usb --disk /dev/sdb
 
 *(Parameters like `--serial`, `--iso`, or `--config` can also be passed via flags)*
 
-**⚠️ `--disk` is wiped entirely. Double-check you're pointing at the USB drive.**
+**⚠️ `--disk` is wiped entirely. Double-check you're pointing at the USB drive.** Device aliases such as `/dev/disk/by-id/…` are resolved before partitioning.
+
+For an explicit payload build, run `go run ./cmd/provisioner build-payload --repo .. --out ../build/payload` from `go/`. Each build replaces the complete snapshot, removing files deleted from the sources; an assembly failure preserves the previous snapshot. Output must be absent, empty, or carry the tool's `.provisioner-payload` ownership marker. Move old, unmarked nonempty output aside once before rebuilding; arbitrary directories are never cleared. The marker stays local and is excluded from USB/ISO contents.
 
 **Proxy subscription (private, required in CN)**: `config/proxy-subscription.txt` (gitignored) holds the subscription URL. It is **required** for a complete install on a CN network — Flathub, Homebrew, Google-hosted tools and most language-runtime downloads are unreachable without the dae transparent proxy it feeds. The URL file is fetched directly at first boot, which works over IPv6 on most home networks even without an existing proxy. Only the offline fallback is optional: if the target network has neither a proxy nor working IPv6, pre-drop the subscription **body** (not the URL) next to it:
 
@@ -47,7 +49,7 @@ sudo go run ./cmd/provisioner usb --disk /dev/sdb
 cp /path/to/subscription-body config/proxy-subscription-cache.txt   # gitignored
 ```
 
-Neither file is ever committed or embedded into the payload ISO — node secrets stay on your hardware.
+Neither file is committed. Both are intentionally copied into the payload on your own installation USB (and any payload ISO you build), along with `provisioner.yaml`; keep that media private.
 
 ### 3. Install
 
@@ -59,6 +61,8 @@ Neither file is ever committed or embedded into the payload ISO — node secrets
 
 ## Validating changes (KVM)
 
+Ordinary `go test ./...` runs without local image discovery. The existing artifact integration tests are opt-in: set `UBUNTU_ISO=/path/to/ubuntu.iso` for the xorriso check or `VMTEST_QCOW2=/path/to/installed.qcow2` for offline disk verification. Explicitly selected missing/unreadable artifacts fail rather than silently skipping.
+
 No need to rebuild a USB to test Ansible or config changes (run inside `go/` directory):
 
 ```bash
@@ -68,6 +72,8 @@ go run ./cmd/provisioner test-vm --iso /path/to/ubuntu-26.04-live-server-amd64.i
 # Stage 2: run Ansible provisioning on a golden overlay + assert system status
 go run ./cmd/provisioner test-provision --base /path/to/golden.qcow2 --cache-dir /path/to/cache --repo ..
 ```
+
+`scripts/run-tests.sh` chains both stages using the exact golden path reported through `test-vm --golden-path-file`, not the newest file in the cache. `--golden` and `--repack-only` cannot be combined; the latter never starts a VM.
 
 ---
 
@@ -85,9 +91,9 @@ sudo ansible-playbook -c local /usr/local/share/provisioner-ubuntu/ansible/main.
 
 ---
 
-## Security notes
+## Default configuration
 
-- **dailyuser** password is `1` — change it after setup: `passwd`
+- The example uses username **dailyuser** and password `1`; both can be changed in `identity` in `config/provisioner.yaml` before building the installation media. These are configurable defaults, not enforced credentials.
 - **Auto-login** is enabled via **SDDM** into KDE Plasma Wayland
 - **sudo** still requires the password
 - **No disk encryption** — single-user desktop setup
